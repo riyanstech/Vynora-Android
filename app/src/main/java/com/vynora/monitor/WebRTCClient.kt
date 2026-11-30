@@ -364,29 +364,27 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             val sender = videoSender ?: return
             val params = sender.parameters
             val isScreen = currentMode == ShareMode.SCREEN
-
+    
             val targetBitrate = if (isScreen) 4_000_000 else 2_500_000
             val targetFps = if (isScreen) 30 else 24
-
-            // params.encodings adalah field final di Java — tidak bisa di-reassign.
-            // Hanya bisa di-mutate isinya. Guard kalau kosong.
+    
             if (params.encodings.isNullOrEmpty()) {
                 Log.w(TAG, "params.encodings kosong, skip applyBitrate")
                 return
             }
-
+    
             params.encodings.forEach { enc ->
-                enc.maxBitrateBps = targetBitrate.toDouble()
+                // ⚠️ stream-webrtc-android: maxBitrateBps = Int? (bukan Double)
+                enc.maxBitrateBps = targetBitrate
+                // ⚠️ maxFramerate = Int? juga
                 enc.maxFramerate = targetFps
-                // networkPriority tidak ada di library WebRTC ini — skip.
-                // bitratePriority (bila ada) default 1.0 sudah optimal.
             }
-
+    
             params.degradationPreference = if (isScreen)
                 RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             else
                 RtpParameters.DegradationPreference.BALANCED
-
+    
             val success = sender.setParameters(params)
             Log.d(
                 TAG,

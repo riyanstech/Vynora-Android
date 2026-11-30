@@ -36,8 +36,6 @@ class WebRTCClient(
 ) {
     private val TAG = "VYNORA_WEBRTC"
     private val API_BASE = "https://vynora-shadow.vercel.app"
-    
-    // Instance OkHttp yang bisa di-reset
     private var client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
     private val executor = Executors.newSingleThreadScheduledExecutor()
@@ -50,6 +48,7 @@ class WebRTCClient(
     private var videoSender: RtpSender? = null
     
     private var currentMode: ShareMode = ShareMode.SCREEN
+    private var isSwitching = false // ✅ PENGAMAN AGAR TIDAK SPAM PERINTAH
     private var answerExecutor: java.util.concurrent.ScheduledExecutorService? = null
     private var iceExecutor: java.util.concurrent.ScheduledExecutorService? = null
 
@@ -140,7 +139,10 @@ class WebRTCClient(
     }
 
     private fun switchSource(mode: ShareMode) {
-        if (mode == currentMode) return
+        // ✅ Cegah eksekusi ganda jika masih dalam proses switching
+        if (mode == currentMode || isSwitching) return
+        isSwitching = true
+
         Handler(Looper.getMainLooper()).post {
             try {
                 // 1. Matikan kamera/layar saat ini
@@ -152,15 +154,30 @@ class WebRTCClient(
                 videoSource?.dispose()
                 videoSource = null
 
-                // 2. Nyalakan kamera/layar baru
-                startCapturerForMode(mode)
-                
-                // 3. Buat koneksi baru (dengan pembersihan socket)
-                createNewConnection()
-                updateDeviceSource(mode)
-                showToast("Beralih ke ${labelFor(mode)}")
+                // 2. ✅ JEDA 600ms: Beri waktu Android melepas hardware kamera lama
+                Handler(Looper.getMainLooper()).postDelayed({
+                    try {
+                        // 3. Nyalakan kamera/layar baru
+                        startCapturerForMode(mode)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Gagal membuka kamera baru", e)
+                        showToast("Gagal membuka kamera: ${e.message}")
+                        // Jika kamera gagal, buat video source kosong agar aplikasi tidak crash
+                        videoSource = peerConnectionFactory?.createVideoSource(false)
+                    }
+
+                    // 4. Buat koneksi baru
+                    createNewConnection()
+                    updateDeviceSource(mode)
+                    showToast("Beralih ke ${labelFor(mode)}")
+                    
+                    // 5. Buka kunci
+                    isSwitching = false
+                }, 600)
+
             } catch (e: Exception) {
                 showToast("Gagal switch: ${e.message}")
+                isSwitching = false
             }
         }
     }
@@ -208,18 +225,13 @@ class WebRTCClient(
     }
 
     private fun createNewConnection() {
-        Log.d(TAG, "Memulai pembuatan koneksi baru (Clean Teardown)...")
-        
-        answerExecutor?.shutdownNow()
-        answerExecutor = null
-        iceExecutor?.shutdownNow()
-        iceExecutor = null
+        answerExecutor?.shutdownNow(); answerExecutor = null
+        iceExecutor?.shutdownNow(); iceExecutor = null
         videoSender = null
 
         peerConnection?.close()
         peerConnection = null
 
-        // ✅ PERBAIKAN: Hapus tanda kurung () pada dispatcher dan connectionPool
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
         client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
@@ -255,9 +267,7 @@ class WebRTCClient(
                 videoSender = peerConnection?.addTrack(it, listOf("stream0"))
             }
             
-            Log.d(TAG, "Membuat SDP Offer baru...")
             createOffer()
-            
         }, 500)
     }
 
@@ -400,8 +410,6 @@ class WebRTCClient(
         executor.shutdown()
         answerExecutor?.shutdown()
         iceExecutor?.shutdown()
-        
-        // ✅ PERBAIKAN: Hapus tanda kurung () pada dispatcher dan connectionPool
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
     }

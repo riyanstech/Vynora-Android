@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjection
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -52,8 +51,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
     private var screenCaptureIntent: Intent? = null
     private var isSwitching: Boolean = false
 
-    // Target resolusi — bisa di-override untuk low-end device
-    private val screenShortSide = 1080  // 1080p (HD ready+, portrait)
+    private val screenShortSide = 1080
     private val cameraWidth = 1280
     private val cameraHeight = 720
     private val targetFps = 30
@@ -64,9 +62,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }
     }
 
-    // ============================================================
-    // START
-    // ============================================================
     fun startStreaming(intent: Intent) {
         this.screenCaptureIntent = intent
         Handler(Looper.getMainLooper()).post {
@@ -100,9 +95,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }
     }
 
-    // ============================================================
-    // CAPTURER FACTORY
-    // ============================================================
     private fun startCapturerForMode(mode: ShareMode) {
         if (mode != ShareMode.SCREEN) {
             val granted = ContextCompat.checkSelfPermission(
@@ -114,8 +106,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }
 
         videoSource = peerConnectionFactory?.createVideoSource(false)
-
-        // Reuse surfaceTextureHelper yang sudah ada, atau buat baru
         if (surfaceTextureHelper == null) {
             surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
         }
@@ -125,9 +115,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                 val intent = screenCaptureIntent
                     ?: throw IllegalStateException("Screen capture intent null")
                 ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {
-                    override fun onStop() {
-                        Log.d(TAG, "MediaProjection stopped")
-                    }
+                    override fun onStop() { Log.d(TAG, "MediaProjection stopped") }
                 })
             }
             ShareMode.CAMERA_FRONT -> {
@@ -146,7 +134,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
 
         videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
 
-        // Mulai capture dengan resolusi TINGGI
         try {
             when (mode) {
                 ShareMode.SCREEN -> {
@@ -161,7 +148,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "startCapture gagal: ${e.message}", e)
-            // Fallback ke 720p kalau resolusi tinggi tidak didukung
             try {
                 videoCapturer?.startCapture(720, 1280, 24)
                 Log.w(TAG, "Fallback ke 720p")
@@ -177,24 +163,12 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
 
     private fun createCameraCapturer(name: String): CameraVideoCapturer {
         return Camera2Capturer(context, name, object : CameraVideoCapturer.CameraEventsHandler {
-            override fun onCameraError(s: String?) {
-                Log.e(TAG, "Camera error: $s")
-            }
-            override fun onCameraDisconnected() {
-                Log.e(TAG, "Camera disconnected")
-            }
-            override fun onCameraFreezed(s: String?) {
-                Log.w(TAG, "Camera frozen: $s")
-            }
-            override fun onCameraOpening(s: String?) {
-                Log.d(TAG, "Camera opening: $s")
-            }
-            override fun onFirstFrameAvailable() {
-                Log.d(TAG, "First camera frame available")
-            }
-            override fun onCameraClosed() {
-                Log.d(TAG, "Camera closed")
-            }
+            override fun onCameraError(s: String?) { Log.e(TAG, "Camera error: $s") }
+            override fun onCameraDisconnected() { Log.d(TAG, "Camera disconnected") }
+            override fun onCameraFreezed(s: String?) { Log.w(TAG, "Camera frozen: $s") }
+            override fun onCameraOpening(s: String?) { Log.d(TAG, "Camera opening: $s") }
+            override fun onFirstFrameAvailable() { Log.d(TAG, "First camera frame available") }
+            override fun onCameraClosed() { Log.d(TAG, "Camera closed") }
         })
     }
 
@@ -203,30 +177,20 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         val nativeW = dm.widthPixels
         val nativeH = dm.heightPixels
         val shortSide = minOf(nativeW, nativeH)
-
-        // Downscale kalau terlalu besar, atau upscale kalau native < 1080
         val scale = screenShortSide.toFloat() / shortSide
         val rawW = (nativeW * scale).toInt()
         val rawH = (nativeH * scale).toInt()
-
-        // Pastikan even number (WebRTC kadang crash dengan odd size)
         val w = (rawW / 2) * 2
         val h = (rawH / 2) * 2
         return Pair(w, h)
     }
 
-    // ============================================================
-    // SWITCH SOURCE (dipanggil dari command polling)
-    // ============================================================
     private fun switchSource(mode: ShareMode) {
         if (mode == currentMode || isSwitching) return
         isSwitching = true
-
         Handler(Looper.getMainLooper()).post {
             try {
                 Log.d(TAG, "Switching: ${currentMode.wireName} -> ${mode.wireName}")
-
-                // Stop & dispose capturer lama
                 try {
                     videoCapturer?.stopCapture()
                     videoCapturer?.dispose()
@@ -237,18 +201,13 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                 videoSource?.dispose()
                 videoSource = null
 
-                // Buat capturer baru
                 startCapturerForMode(mode)
-
-                // Recreate peer connection dengan source baru
                 createNewConnection()
                 updateDeviceSource(mode)
-
                 showToast("Beralih ke ${labelFor(mode)}")
             } catch (e: Exception) {
                 Log.e(TAG, "Switch source gagal", e)
                 showToast("Gagal switch: ${e.message}")
-                // Coba balik ke mode lama
                 try {
                     startCapturerForMode(currentMode)
                     createNewConnection()
@@ -267,9 +226,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         ShareMode.CAMERA_BACK -> "Kamera Belakang"
     }
 
-    // ============================================================
-    // COMMAND POLLING
-    // ============================================================
     private fun startCommandPolling() {
         executor.scheduleWithFixedDelay({
             val request = Request.Builder()
@@ -294,9 +250,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }, 0, 2, TimeUnit.SECONDS)
     }
 
-    // ============================================================
-    // DEVICE SOURCE UPDATE
-    // ============================================================
     private fun updateDeviceSource(mode: ShareMode) {
         val json = JSONObject().apply {
             put("device_id", deviceId)
@@ -312,11 +265,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         })
     }
 
-    // ============================================================
-    // PEER CONNECTION
-    // ============================================================
     private fun createNewConnection() {
-        // Cleanup koneksi lama
         videoSender = null
         peerConnection?.close()
         peerConnection = null
@@ -339,14 +288,11 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-            // Kunci untuk konten detail (screen)
             enableCpuOveruseDetection = true
         }
 
         peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
-            override fun onIceCandidate(candidate: IceCandidate?) {
-                candidate?.let { sendIceCandidate(it) }
-            }
+            override fun onIceCandidate(candidate: IceCandidate?) { candidate?.let { sendIceCandidate(it) } }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {
                 Log.d(TAG, "Signaling State: $state")
@@ -370,7 +316,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
         })
 
-        // Tambah video track
         val newVideoTrack = peerConnectionFactory?.createVideoTrack("video0", videoSource)
         if (newVideoTrack != null) {
             videoSender = peerConnection?.addTrack(newVideoTrack, listOf("stream0"))
@@ -380,9 +325,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         createOffer()
     }
 
-    // ============================================================
-    // SDP OFFER + BITRATE
-    // ============================================================
     private fun createOffer() {
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
@@ -393,8 +335,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             override fun onCreateSuccess(sdp: SessionDescription?) {
                 sdp?.let {
                     Log.d(TAG, "SDP Offer dibuat, mengirim...")
-
-                    // ✅ Set bitrate SETELAH setLocalDescription (paling reliable)
                     peerConnection?.setLocalDescription(object : SdpObserver {
                         override fun onCreateSuccess(p0: SessionDescription?) {}
                         override fun onSetSuccess() {
@@ -418,11 +358,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }, constraints)
     }
 
-    /**
-     * ✅ KUNCI UTAMA agar layar JERNIH:
-     * - Screen: 4 Mbps, maintain-resolution
-     * - Camera: 2.5 Mbps, balanced
-     */
+    // ✅ FIXED: tanpa reassign encodings, tanpa NetworkPriority
     private fun applyBitrate() {
         try {
             val sender = videoSender ?: return
@@ -432,14 +368,18 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             val targetBitrate = if (isScreen) 4_000_000 else 2_500_000
             val targetFps = if (isScreen) 30 else 24
 
+            // params.encodings adalah field final di Java — tidak bisa di-reassign.
+            // Hanya bisa di-mutate isinya. Guard kalau kosong.
             if (params.encodings.isNullOrEmpty()) {
-                params.encodings = listOf(RtpParameters.Encoding("enc0", true, 1.0))
+                Log.w(TAG, "params.encodings kosong, skip applyBitrate")
+                return
             }
 
             params.encodings.forEach { enc ->
-                enc.maxBitrateBps = targetBitrate
+                enc.maxBitrateBps = targetBitrate.toDouble()
                 enc.maxFramerate = targetFps
-                enc.networkPriority = RtpParameters.NetworkPriority.HIGH
+                // networkPriority tidak ada di library WebRTC ini — skip.
+                // bitratePriority (bila ada) default 1.0 sudah optimal.
             }
 
             params.degradationPreference = if (isScreen)
@@ -448,8 +388,11 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                 RtpParameters.DegradationPreference.BALANCED
 
             val success = sender.setParameters(params)
-            Log.d(TAG, "applyBitrate: source=${currentMode.wireName}, " +
-                    "bitrate=${targetBitrate / 1000}kbps, success=$success")
+            Log.d(
+                TAG,
+                "applyBitrate: source=${currentMode.wireName}, " +
+                    "bitrate=${targetBitrate / 1000}kbps, fps=$targetFps, success=$success"
+            )
         } catch (e: Exception) {
             Log.e(TAG, "applyBitrate gagal: ${e.message}", e)
         }
@@ -481,9 +424,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         })
     }
 
-    // ============================================================
-    // RESET POLLING
-    // ============================================================
     private fun startResetPolling() {
         executor.scheduleWithFixedDelay({
             val request = Request.Builder()
@@ -509,9 +449,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }, 0, 3, TimeUnit.SECONDS)
     }
 
-    // ============================================================
-    // ICE
-    // ============================================================
     private fun sendIceCandidate(candidate: IceCandidate) {
         val json = JSONObject().apply {
             put("device_id", deviceId)
@@ -555,9 +492,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                             peerConnection?.setRemoteDescription(object : SdpObserver {
                                 override fun onCreateSuccess(p0: SessionDescription?) {}
                                 override fun onCreateFailure(p0: String?) {}
-                                override fun onSetSuccess() {
-                                    Log.d(TAG, "Remote answer set OK")
-                                }
+                                override fun onSetSuccess() { Log.d(TAG, "Remote answer set OK") }
                                 override fun onSetFailure(error: String?) {
                                     Log.e(TAG, "setRemoteDescription gagal: $error")
                                 }
@@ -603,9 +538,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }, 0, 2, TimeUnit.SECONDS)
     }
 
-    // ============================================================
-    // CLEANUP
-    // ============================================================
     fun close() {
         Handler(Looper.getMainLooper()).post {
             try {

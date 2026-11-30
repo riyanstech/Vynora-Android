@@ -3,15 +3,12 @@ package com.vynora.monitor
 import android.app.*
 import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 
 class ScreenShareService : Service() {
     private var webRTCClient: WebRTCClient? = null
-    private var mediaProjection: MediaProjection? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
@@ -24,15 +21,12 @@ class ScreenShareService : Service() {
         startForeground(1, notification)
 
         val deviceId = intent?.getStringExtra("DEVICE_ID")
-        val resultCode = intent?.getIntExtra("RESULT_CODE", 0) ?: 0
-        val data = intent?.getParcelableExtra<Intent>("DATA")
+        // PERBAIKAN: Ambil Intent (DATA) bukan MediaProjection
+        val screenCaptureIntent = intent?.getParcelableExtra<Intent>("DATA")
 
-        if (deviceId != null && data != null) {
-            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = mpm.getMediaProjection(resultCode, data)
-            
+        if (deviceId != null && screenCaptureIntent != null) {
             webRTCClient = WebRTCClient(this, deviceId)
-            webRTCClient?.initWebRTC(mediaProjection!!)
+            webRTCClient?.initWebRTC(screenCaptureIntent)
         }
 
         return START_NOT_STICKY
@@ -48,7 +42,6 @@ class ScreenShareService : Service() {
 
     override fun onDestroy() {
         webRTCClient?.close()
-        mediaProjection?.stop()
         super.onDestroy()
     }
 

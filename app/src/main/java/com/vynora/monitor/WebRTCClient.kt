@@ -79,9 +79,18 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         peerConnection = null
 
         // HANYA GUNAKAN STUN GOOGLE (TURN OpenRelay sudah mati)
+        // Ganti bagian ini di dalam WebRTCClient.kt
         val iceServers = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
+            // TURN SERVER DARI METERED
+            PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80")
+                .setUsername("49e044d156579e73db8bc010") // Ganti dengan Username Anda
+                .setPassword("n6/eFZoSEq6DWzEV") // Ganti dengan Password Anda
+                .createIceServer(),
+            PeerConnection.IceServer.builder("turn:global.relay.metered.ca:443")
+                .setUsername("49e044d156579e73db8bc010") // Ganti dengan Username Anda
+                .setPassword("n6/eFZoSEq6DWzEV") // Ganti dengan Password Anda
+                .createIceServer()
         )
         
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers)

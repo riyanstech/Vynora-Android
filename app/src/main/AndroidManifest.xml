@@ -27,10 +27,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Scanner QR -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"
             tools:replace="screenOrientation" />
+
+        <!-- TAMBAHKAN INI UNTUK FOREGROUND SERVICE -->
+        <service
+            android:name=".ScreenShareService"
+            android:foregroundServiceType="mediaProjection|camera"
+            android:exported="false" />
     </application>
 </manifest>

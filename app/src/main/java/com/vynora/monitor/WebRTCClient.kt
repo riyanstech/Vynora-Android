@@ -143,16 +143,19 @@ class WebRTCClient(
 
             videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
 
+            // ✅ KEMBALIKAN KE RESOLUSI TINGGI (JERNIH)
             when (mode) {
                 ShareMode.SCREEN -> {
                     val dm = context.resources.displayMetrics
-                    val scale = 1280f / maxOf(dm.widthPixels, dm.heightPixels)
-                    val w = ((dm.widthPixels * scale).toInt() / 2) * 2
-                    val h = ((dm.heightPixels * scale).toInt() / 2) * 2
-                    videoCapturer?.startCapture(w, h, 24)
+                    // Batasi maksimal 1080p, tapi jangan perkecil kalau layar HP-nya HD
+                    val scale = 1920f / maxOf(dm.widthPixels, dm.heightPixels)
+                    val finalScale = if (scale < 1f) scale else 1f
+                    val w = ((dm.widthPixels * finalScale).toInt() / 2) * 2
+                    val h = ((dm.heightPixels * finalScale).toInt() / 2) * 2
+                    videoCapturer?.startCapture(w, h, 30)
                 }
                 else -> {
-                    videoCapturer?.startCapture(1280, 720, 24)
+                    videoCapturer?.startCapture(1280, 720, 30)
                 }
             }
             currentMode = mode
@@ -272,11 +275,18 @@ class WebRTCClient(
         Handler(Looper.getMainLooper()).postDelayed({
             if (peerConnectionFactory == null) return@postDelayed
 
+            // ✅ TURN SERVER DIPERKUAT
             val iceServers = listOf(
                 PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-                PeerConnection.IceServer.builder("stun:stun.twilio.com:3478").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun4.l.google.com:19302").createIceServer(),
                 PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80")
+                    .setUsername("49e044d156579e73db8bc010")
+                    .setPassword("n6/eFZoSEq6DWzEV")
+                    .createIceServer(),
+                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:443")
                     .setUsername("49e044d156579e73db8bc010")
                     .setPassword("n6/eFZoSEq6DWzEV")
                     .createIceServer()
@@ -288,6 +298,8 @@ class WebRTCClient(
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                 bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
                 rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+                // ✅ Aktifkan ini agar HP tidak kewalahan decoding
+                enableCpuOveruseDetection = true 
             }
 
             peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
@@ -344,10 +356,11 @@ class WebRTCClient(
             val params = videoSender?.parameters ?: return
             if (params.encodings.isNullOrEmpty()) return
             params.encodings.forEach { enc ->
-                enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 2_500_000 else 1_500_000
-                enc.maxFramerate = 24
+                // ✅ NAIKKAN BITRATE AGAR TAJAM
+                enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 4_000_000 else 2_500_000
+                enc.maxFramerate = 30
             }
-            params.degradationPreference = RtpParameters.DegradationPreference.BALANCED
+            params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             videoSender?.setParameters(params)
         } catch (e: Exception) {}
     }
@@ -427,9 +440,7 @@ class WebRTCClient(
                             peerConnection?.setRemoteDescription(object : SdpObserver {
                                 override fun onCreateSuccess(p0: SessionDescription?) {}
                                 override fun onCreateFailure(p0: String?) {}
-                                override fun onSetSuccess() {
-                                    Log.d(TAG, "Remote answer set OK")
-                                }
+                                override fun onSetSuccess() {}
                                 override fun onSetFailure(e: String?) {}
                             }, answer)
                         }

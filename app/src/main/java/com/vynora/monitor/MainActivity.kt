@@ -32,7 +32,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cardStatus: MaterialCardView
     private lateinit var tvStatusTitle: MaterialTextView
     private lateinit var tvStatusDesc: MaterialTextView
-    private lateinit var imgStatusIcon: ImageView
     private lateinit var btnStartShare: MaterialButton
 
     private val barcodeLauncher = registerForActivityResult(ScanContract()) { result ->
@@ -42,8 +41,6 @@ class MainActivity : AppCompatActivity() {
     private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
         if (permissions.entries.all { it.value }) {
             Toast.makeText(this, "Izin berhasil diberikan", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(this, "Anda harus memberikan semua izin", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -55,8 +52,6 @@ class MainActivity : AppCompatActivity() {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
             updateUIState("active")
-        } else {
-            Toast.makeText(this, "Izin berbagi layar dibatalkan", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -67,8 +62,17 @@ class MainActivity : AppCompatActivity() {
         cardStatus = findViewById(R.id.card_status)
         tvStatusTitle = findViewById(R.id.tv_status_title)
         tvStatusDesc = findViewById(R.id.tv_status_desc)
-        imgStatusIcon = findViewById(R.id.img_status_icon)
         btnStartShare = findViewById(R.id.btn_start_share)
+
+        // ✅ CEK MEMORI: Apakah sebelumnya sudah pernah pairing?
+        val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
+        deviceId = prefs.getString("device_id", null)
+
+        if (deviceId != null) {
+            updateUIState("paired") // Langsung siap berbagi tanpa scan QR
+        } else {
+            updateUIState("unpaired")
+        }
 
         findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
             val permissions = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -93,36 +97,26 @@ class MainActivity : AppCompatActivity() {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
         }
-        
-        // Set state awal
-        updateUIState("unpaired")
     }
 
-    // Fungsi Manajemen Tampilan (State)
     private fun updateUIState(state: String) {
         runOnUiThread {
             when(state) {
                 "unpaired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_red_bg))
-                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.status_red)
                     tvStatusTitle.text = "Belum Terhubung"
-                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.status_red))
-                    tvStatusDesc.text = "Silakan ikuti langkah di bawah ini"
+                    tvStatusDesc.text = "Scan QR Code dari Bot Telegram"
                     btnStartShare.isEnabled = false
                 }
                 "paired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
-                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.status_blue)
                     tvStatusTitle.text = "Siap Berbagi"
-                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.status_blue))
-                    tvStatusDesc.text = "Perangkat berhasil dipasangkan"
+                    tvStatusDesc.text = "Tekan tombol di bawah untuk mulai"
                     btnStartShare.isEnabled = true
                 }
                 "active" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))
-                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.status_green)
                     tvStatusTitle.text = "Aktif Berbagi"
-                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.status_green))
                     tvStatusDesc.text = "Layar sedang dipantau oleh orang tua"
                     btnStartShare.isEnabled = false
                     btnStartShare.text = "Sedang Berbagi..."
@@ -135,7 +129,6 @@ class MainActivity : AppCompatActivity() {
         try {
             val token = Uri.parse(url).getQueryParameter("token") ?: return
             tvStatusTitle.text = "Menghubungkan..."
-            tvStatusDesc.text = "Memproses data pairing..."
             pairingKeServer(token)
         } catch (e: Exception) {
             Toast.makeText(this, "Format QR Code tidak valid", Toast.LENGTH_SHORT).show()
@@ -158,9 +151,14 @@ class MainActivity : AppCompatActivity() {
                 response.use {
                     if (response.isSuccessful && response.body != null) {
                         deviceId = JSONObject(response.body!!.string()).getString("device_id")
+                        
+                        // ✅ SIMPAN KE MEMORI PERMANEN
+                        getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
+                            .edit().putString("device_id", deviceId).apply()
+                        
                         updateUIState("paired")
                     } else {
-                        runOnUiThread { Toast.makeText(this@MainActivity, "Token tidak valid atau kadaluwarsa", Toast.LENGTH_LONG).show() }
+                        runOnUiThread { Toast.makeText(this@MainActivity, "Token tidak valid", Toast.LENGTH_LONG).show() }
                     }
                 }
             }

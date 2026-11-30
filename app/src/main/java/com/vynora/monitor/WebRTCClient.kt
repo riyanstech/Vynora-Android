@@ -1,12 +1,14 @@
 package com.vynora.monitor
 
 import android.content.Context
+import android.media.projection.MediaProjection // PERBAIKAN 1: Import MediaProjection
 import android.util.Log
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.webrtc.*
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -55,8 +57,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         })
 
         // Setup Screen Capturer
-        val intent = mediaProjection
-        videoCapturer = ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {
+        videoCapturer = ScreenCapturerAndroid(mediaProjection, object : MediaProjection.Callback() {
             override fun onStop() {}
         })
         surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase.eglBaseContext)
@@ -97,7 +98,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         val request = Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()
         
         client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: java.io.IOException) { Log.e(TAG, "Gagal kirim offer") }
+            override fun onFailure(call: Call, e: IOException) { Log.e(TAG, "Gagal kirim offer") }
             override fun onResponse(call: Call, response: Response) {
                 Log.d(TAG, "Offer terkirim. Menunggu Answer...")
                 startPollingAnswer()
@@ -118,22 +119,31 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }
         val body = json.toString().toRequestBody("application/json".toMediaType())
         val request = Request.Builder().url("$API_BASE/api/signaling/ice").post(body).build()
-        client.newCall(request).enqueue(null)
+        
+        // PERBAIKAN 2: Ganti enqueue(null) dengan dummy callback
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {}
+            override fun onResponse(call: Call, response: Response) { response.close() }
+        })
     }
 
     private fun startPollingAnswer() {
         executor.scheduleWithFixedDelay({
             val request = Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId").build()
             client.newCall(request).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: java.io.IOException) {}
+                override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     if (response.isSuccessful) {
                         val bodyStr = response.body?.string()
-                        if (bodyStr != null) {
-                            val answerSdp = JSONObject(bodyStr).getString("sdp")
-                            val answer = SessionDescription(SessionDescription.Type.ANSWER, answerSdp)
-                            peerConnection?.setRemoteDescription(SimpleSdpObserver(), answer)
-                            executor.shutdown() // Berhenti polling jika answer didapat
+                        if (bodyStr != null && bodyStr.isNotEmpty()) {
+                            try {
+                                val answerSdp = JSONObject(bodyStr).getString("sdp")
+                                val answer = SessionDescription(SessionDescription.Type.ANSWER, answerSdp)
+                                peerConnection?.setRemoteDescription(SimpleSdpObserver(), answer)
+                                executor.shutdown()
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error parsing answer")
+                            }
                         }
                     }
                 }
@@ -142,12 +152,11 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
     }
 
     private fun startPollingIce() {
-        // Looping ambil ICE Parent
         val iceExecutor = Executors.newSingleThreadScheduledExecutor()
         iceExecutor.scheduleWithFixedDelay({
             val request = Request.Builder().url("$API_BASE/api/signaling/ice/$deviceId?role=child").build()
             client.newCall(request).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: java.io.IOException) {}
+                override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     if (response.isSuccessful) {
                         val bodyStr = response.body?.string() ?: return

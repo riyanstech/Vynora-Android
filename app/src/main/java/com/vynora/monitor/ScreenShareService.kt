@@ -20,15 +20,16 @@ class ScreenShareService : Service() {
         createNotificationChannel()
         val notification = NotificationCompat.Builder(this, "VynoraChannel")
             .setContentTitle("Vynora Monitoring Aktif")
-            .setContentText("Layar Anda sedang dibagikan...")
+            .setContentText("Layar/kamera Anda sedang bisa diakses orang tua")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setOngoing(true)
             .build()
 
         startForeground(1, notification)
 
         currentDeviceId = intent?.getStringExtra("DEVICE_ID")
-        
-        // PERBAIKAN KRITIS: Penanganan Intent untuk Android 13+ (SDK 33/34)
+
+        // Android 13+ butuh class-explicit parcelable
         val screenCaptureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent?.getParcelableExtra("DATA", Intent::class.java)
         } else {
@@ -38,13 +39,12 @@ class ScreenShareService : Service() {
 
         if (currentDeviceId != null && screenCaptureIntent != null) {
             updateStatus("online")
-            
+
             if (webRTCClient == null) {
                 webRTCClient = WebRTCClient(this, currentDeviceId!!)
                 webRTCClient?.startStreaming(screenCaptureIntent)
             }
         } else {
-            // Jika intent null, matikan service agar tidak menggantung
             stopSelf()
         }
 
@@ -58,7 +58,9 @@ class ScreenShareService : Service() {
             put("status", status)
         }
         val body = json.toString().toRequestBody("application/json".toMediaType())
-        val request = Request.Builder().url("$API_BASE/api/devices/status").post(body).build()
+        val request = Request.Builder()
+            .url("$API_BASE/api/devices/status")
+            .post(body).build()
 
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
@@ -68,9 +70,13 @@ class ScreenShareService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val serviceChannel = NotificationChannel("VynoraChannel", "Vynora Foreground Service", NotificationManager.IMPORTANCE_DEFAULT)
+            val channel = NotificationChannel(
+                "VynoraChannel",
+                "Vynora Foreground Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
             val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(serviceChannel)
+            manager.createNotificationChannel(channel)
         }
     }
 

@@ -36,7 +36,9 @@ class WebRTCClient(
 ) {
     private val TAG = "VYNORA_WEBRTC"
     private val API_BASE = "https://vynora-shadow.vercel.app"
-    private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    
+    // ✅ Gunakan instance OkHttp yang bisa di-reset (Evict)
+    private var client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private var peerConnectionFactory: PeerConnectionFactory? = null
@@ -125,11 +127,11 @@ class WebRTCClient(
 
         videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
         
-        // ✅ PERBAIKAN: Kembalikan ke resolusi tinggi (maksimal 1080p)
         when (mode) {
             ShareMode.SCREEN -> {
-                val (w, h) = calculateHighResolution()
-                Log.d(TAG, "Screen resolusi: ${w}x${h}")
+                val dm = context.resources.displayMetrics
+                val w = if (dm.widthPixels % 2 == 0) dm.widthPixels else dm.widthPixels - 1
+                val h = if (dm.heightPixels % 2 == 0) dm.heightPixels else dm.heightPixels - 1
                 videoCapturer?.startCapture(w, h, 30)
             }
             else -> videoCapturer?.startCapture(1280, 720, 30)
@@ -137,23 +139,11 @@ class WebRTCClient(
         currentMode = mode
     }
 
-    private fun calculateHighResolution(): Pair<Int, Int> {
-        val dm = context.resources.displayMetrics
-        var w = dm.widthPixels
-        var h = dm.heightPixels
-        val maxDim = 1080 // Batas 1080p (Full HD) agar encoder tidak lag di awal
-        if (w > maxDim || h > maxDim) {
-            val scale = maxDim.toFloat() / maxOf(w, h)
-            w = (w * scale).toInt()
-            h = (h * scale).toInt()
-        }
-        return Pair(w / 2 * 2, h / 2 * 2) // Pastikan genap
-    }
-
     private fun switchSource(mode: ShareMode) {
         if (mode == currentMode) return
         Handler(Looper.getMainLooper()).post {
             try {
+                // 1. Matikan kamera/layar saat ini
                 try {
                     videoCapturer?.stopCapture()
                     videoCapturer?.dispose()
@@ -162,7 +152,10 @@ class WebRTCClient(
                 videoSource?.dispose()
                 videoSource = null
 
+                // 2. Nyalakan kamera/layar baru
                 startCapturerForMode(mode)
+                
+                // 3. Buat koneksi baru (dengan pembersihan socket)
                 createNewConnection()
                 updateDeviceSource(mode)
                 showToast("Beralih ke ${labelFor(mode)}")
@@ -179,7 +172,6 @@ class WebRTCClient(
     }
 
     private fun startCommandPolling() {
-        // ✅ OPTIMASI: Cek command setiap 1 detik (sebelumnya 2 detik)
         executor.scheduleWithFixedDelay({
             val req = Request.Builder().url("$API_BASE/api/signaling/command/$deviceId").build()
             client.newCall(req).enqueue(object : Callback {
@@ -203,7 +195,7 @@ class WebRTCClient(
                     } catch (e: Exception) {}
                 }
             })
-        }, 0, 1, TimeUnit.SECONDS)
+        }, 0, 2, TimeUnit.SECONDS)
     }
 
     private fun updateDeviceSource(mode: ShareMode) {
@@ -215,42 +207,62 @@ class WebRTCClient(
         })
     }
 
+    // ✅ FUNGSI UTAMA YANG DIPERBAIKI: Clean Teardown & Socket Flush
     private fun createNewConnection() {
-        answerExecutor?.shutdownNow(); answerExecutor = null
-        iceExecutor?.shutdownNow(); iceExecutor = null
+        Log.d(TAG, "Memulai pembuatan koneksi baru (Clean Teardown)...")
+        
+        // 1. Hentikan semua polling secara paksa
+        answerExecutor?.shutdownNow()
+        answerExecutor = null
+        iceExecutor?.shutdownNow()
+        iceExecutor = null
         videoSender = null
+
+        // 2. Tutup koneksi WebRTC lama
         peerConnection?.close()
         peerConnection = null
 
-        val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80").setUsername("49e044d156579e73db8bc010").setPassword("n6/eFZoSEq6DWzEV").createIceServer()
-        )
-        
-        val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply { 
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            // ✅ OPTIMASI: Kumpulkan ICE Candidate lebih awal (pre-gathering)
-            iceCandidatePoolSize = 5 
-        }
+        // 3. ✅ FLUSH OKHTTP SOCKET (Ini yang membuat koneksi tidak menggantung)
+        client.dispatcher().cancelAll()
+        client.connectionPool().evictAll()
+        client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
-        peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
-            override fun onIceCandidate(c: IceCandidate?) { c?.let { sendIceCandidate(it) } }
-            override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
-            override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
-            override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
-            override fun onIceConnectionReceivingChange(r: Boolean) {}
-            override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
-            override fun onAddStream(s: MediaStream?) {}
-            override fun onRemoveStream(s: MediaStream?) {}
-            override fun onDataChannel(dc: DataChannel?) {}
-            override fun onRenegotiationNeeded() {}
-            override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {}
-        })
+        // 4. ✅ DELAY 500ms: Beri waktu OS Android melepaskan Port UDP/TCP
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (peerConnectionFactory == null) return@postDelayed
 
-        peerConnectionFactory?.createVideoTrack("video0", videoSource)?.let {
-            videoSender = peerConnection?.addTrack(it, listOf("stream0"))
-        }
-        createOffer()
+            val iceServers = listOf(
+                PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80").setUsername("49e044d156579e73db8bc010").setPassword("n6/eFZoSEq6DWzEV").createIceServer()
+            )
+            
+            val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply { 
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                iceCandidatePoolSize = 5 // Pre-gather ICE
+            }
+
+            peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
+                override fun onIceCandidate(c: IceCandidate?) { c?.let { sendIceCandidate(it) } }
+                override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
+                override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
+                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
+                override fun onIceConnectionReceivingChange(r: Boolean) {}
+                override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
+                override fun onAddStream(s: MediaStream?) {}
+                override fun onRemoveStream(s: MediaStream?) {}
+                override fun onDataChannel(dc: DataChannel?) {}
+                override fun onRenegotiationNeeded() {}
+                override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {}
+            })
+
+            peerConnectionFactory?.createVideoTrack("video0", videoSource)?.let {
+                videoSender = peerConnection?.addTrack(it, listOf("stream0"))
+            }
+            
+            Log.d(TAG, "Membuat SDP Offer baru...")
+            createOffer()
+            
+        }, 500) // Delay 500ms sangat krusial!
     }
 
     private fun createOffer() {
@@ -280,15 +292,12 @@ class WebRTCClient(
             val params = videoSender?.parameters ?: return
             if (params.encodings.isNullOrEmpty()) return
             params.encodings.forEach { enc ->
-                // Bitrate tinggi untuk layar (4Mbps) agar tajam, kamera 2.5Mbps
                 enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 4_000_000 else 2_500_000
                 enc.maxFramerate = 30
             }
             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
             videoSender?.setParameters(params)
-        } catch (e: Exception) {
-            Log.e(TAG, "applyBitrate error", e)
-        }
+        } catch (e: Exception) {}
     }
 
     private fun startResetPolling() {
@@ -330,7 +339,7 @@ class WebRTCClient(
     private fun startPollingAnswer() {
         if (answerExecutor != null && !answerExecutor!!.isShutdown) return
         answerExecutor = Executors.newSingleThreadScheduledExecutor()
-        // ✅ OPTIMASI: Polling setiap 500ms (sebelumnya 2000ms)
+        // Polling cepat 500ms
         answerExecutor!!.scheduleWithFixedDelay({
             if (peerConnection?.remoteDescription != null) { answerExecutor?.shutdown(); return@scheduleWithFixedDelay }
             client.newCall(Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId").build()).enqueue(object : Callback {
@@ -358,7 +367,7 @@ class WebRTCClient(
     private fun startPollingIce() {
         if (iceExecutor != null && !iceExecutor!!.isShutdown) return
         iceExecutor = Executors.newSingleThreadScheduledExecutor()
-        // ✅ OPTIMASI: Polling setiap 1000ms (sebelumnya 2000ms)
+        // Polling cepat 1000ms
         iceExecutor!!.scheduleWithFixedDelay({
             client.newCall(Request.Builder().url("$API_BASE/api/signaling/ice/$deviceId?role=child").build()).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
@@ -397,5 +406,7 @@ class WebRTCClient(
         executor.shutdown()
         answerExecutor?.shutdown()
         iceExecutor?.shutdown()
+        client.dispatcher().cancelAll()
+        client.connectionPool().evictAll()
     }
 }

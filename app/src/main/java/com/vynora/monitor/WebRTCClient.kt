@@ -3,7 +3,10 @@ package com.vynora.monitor
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjection
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -28,27 +31,42 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
     private var answerExecutor: java.util.concurrent.ScheduledExecutorService? = null
     private var iceExecutor: java.util.concurrent.ScheduledExecutorService? = null
 
+    private fun showToast(msg: String) {
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun startStreaming(screenCaptureIntent: Intent) {
-        PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
-        eglBase = EglBase.create()
-        val encoderFactory = DefaultVideoEncoderFactory(eglBase!!.eglBaseContext, true, true)
-        val decoderFactory = DefaultVideoDecoderFactory(eglBase!!.eglBaseContext)
-        
-        peerConnectionFactory = PeerConnectionFactory.builder()
-            .setVideoEncoderFactory(encoderFactory)
-            .setVideoDecoderFactory(decoderFactory)
-            .createPeerConnectionFactory()
+        try {
+            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
+            eglBase = EglBase.create()
+            val encoderFactory = DefaultVideoEncoderFactory(eglBase!!.eglBaseContext, true, true)
+            val decoderFactory = DefaultVideoDecoderFactory(eglBase!!.eglBaseContext)
+            
+            peerConnectionFactory = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(encoderFactory)
+                .setVideoDecoderFactory(decoderFactory)
+                .createPeerConnectionFactory()
 
-        videoCapturer = ScreenCapturerAndroid(screenCaptureIntent, object : MediaProjection.Callback() {
-            override fun onStop() { Log.d(TAG, "Screen capture stopped") }
-        })
-        surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
-        videoSource = peerConnectionFactory?.createVideoSource(false)
-        videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
-        videoCapturer?.startCapture(720, 1280, 30)
+            videoCapturer = ScreenCapturerAndroid(screenCaptureIntent, object : MediaProjection.Callback() {
+                override fun onStop() { Log.d(TAG, "Screen capture stopped") }
+            })
+            surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
+            videoSource = peerConnectionFactory?.createVideoSource(false)
+            videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
+            
+            // GUNAKAN RESOLUSI ASLI LAYAR HP
+            val metrics = context.resources.displayMetrics
+            videoCapturer?.startCapture(metrics.widthPixels, metrics.heightPixels, 30)
 
-        createNewConnection()
-        startResetPolling()
+            createNewConnection()
+            startResetPolling()
+            showToast("WebRTC Siap. Menunggu Orang Tua...")
+        } catch (e: Exception) {
+            Log.e(TAG, "Gagal memulai WebRTC", e)
+            showToast("Gagal memulai layar: ${e.message}")
+        }
     }
 
     private fun createNewConnection() {
@@ -67,6 +85,11 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
                 Log.d(TAG, "ICE State: $state")
+                if (state == PeerConnection.IceConnectionState.CONNECTED) {
+                    showToast("✅ Terhubung ke Orang Tua!")
+                } else if (state == PeerConnection.IceConnectionState.FAILED) {
+                    showToast("❌ Koneksi gagal. Menunggu reset...")
+                }
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
             override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
@@ -77,7 +100,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
         })
 
-        // WAJIB: Buat VideoTrack baru setiap koneksi baru
         val newVideoTrack = peerConnectionFactory?.createVideoTrack("video0", videoSource)
         newVideoTrack?.let { 
             peerConnection?.addTrack(it, listOf("stream0"))
@@ -118,7 +140,10 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                     sendSdpOffer(it.description)
                 }
             }
-            override fun onCreateFailure(error: String?) { Log.e(TAG, "Offer fail: $error") }
+            override fun onCreateFailure(error: String?) { 
+                Log.e(TAG, "Offer fail: $error")
+                showToast("Gagal membuat tawaran koneksi: $error")
+            }
             override fun onSetSuccess() {}
             override fun onSetFailure(error: String?) {}
         }, sdpMediaConstraints)
@@ -133,10 +158,16 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         val request = Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()
         
         client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
+            override fun onFailure(call: Call, e: IOException) {
+                Log.e(TAG, "Gagal kirim offer: ${e.message}")
+            }
             override fun onResponse(call: Call, response: Response) {
-                startPollingAnswer()
-                startPollingIce()
+                if (response.isSuccessful) {
+                    startPollingAnswer()
+                    startPollingIce()
+                } else {
+                    Log.e(TAG, "Server menolak offer: ${response.code}")
+                }
             }
         })
     }

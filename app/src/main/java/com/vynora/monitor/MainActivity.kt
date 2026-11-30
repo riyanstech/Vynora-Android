@@ -8,7 +8,6 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -52,6 +51,8 @@ class MainActivity : AppCompatActivity() {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
             updateUIState("active")
+        } else {
+            Toast.makeText(this, "Izin berbagi layar ditolak", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -64,12 +65,12 @@ class MainActivity : AppCompatActivity() {
         tvStatusDesc = findViewById(R.id.tv_status_desc)
         btnStartShare = findViewById(R.id.btn_start_share)
 
-        // ✅ CEK MEMORI: Apakah sebelumnya sudah pernah pairing?
+        // ✅ AMBIL ID DARI MEMORI (Tidak perlu scan ulang)
         val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
         deviceId = prefs.getString("device_id", null)
 
         if (deviceId != null) {
-            updateUIState("paired") // Langsung siap berbagi tanpa scan QR
+            updateUIState("paired")
         } else {
             updateUIState("unpaired")
         }
@@ -111,8 +112,9 @@ class MainActivity : AppCompatActivity() {
                 "paired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
                     tvStatusTitle.text = "Siap Berbagi"
-                    tvStatusDesc.text = "Tekan tombol di bawah untuk mulai"
+                    tvStatusDesc.text = "Tekan tombol di bawah untuk mulai berbagi layar"
                     btnStartShare.isEnabled = true
+                    btnStartShare.text = "Mulai Berbagi Layar"
                 }
                 "active" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))

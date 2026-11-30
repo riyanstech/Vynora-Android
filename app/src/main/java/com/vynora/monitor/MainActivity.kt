@@ -7,16 +7,12 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.*
@@ -36,18 +32,29 @@ class MainActivity : AppCompatActivity() {
         if (result.contents != null) prosesHasilScan(result.contents)
     }
 
+    private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
+        val allGranted = permissions.entries.all { it.value }
+        if (allGranted) {
+            Toast.makeText(this, "Izin diberikan", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Izin diperlukan untuk berbagi layar", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
             val intent = Intent(this, ScreenShareService::class.java).apply {
                 putExtra("DEVICE_ID", deviceId)
-                putExtra("DATA", result.data) // Ini adalah Intent yang dibutuhkan WebRTC
+                putExtra("DATA", result.data)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
             } else {
                 startService(intent)
             }
-            statusText.text = "✅ Status: Sedang Berbagi Layar...\n(Silakan buka Mini App di HP Orang Tua)"
+            statusText.text = "✅ Status: Sedang Berbagi Layar..."
+        } else {
+            statusText.text = "❌ Izin berbagi layar ditolak."
         }
     }
 
@@ -69,23 +76,17 @@ class MainActivity : AppCompatActivity() {
         val btnCamera = Button(this).apply {
             text = "1. Izinkan Kamera & Mikrofon"
             setOnClickListener {
-                ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 100)
+                val permissions = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                requestPermissionLauncher.launch(permissions.toTypedArray())
             }
         }
         layout.addView(btnCamera)
 
-        val btnStorage = Button(this).apply {
-            text = "2. Izinkan Akses Semua File"
-            setOnClickListener {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
-                }
-            }
-        }
-        layout.addView(btnStorage)
-
         val btnScanQr = Button(this).apply {
-            text = "3. Scan QR Code (Pairing)"
+            text = "2. Scan QR Code (Pairing)"
             setOnClickListener {
                 val options = ScanOptions()
                 options.setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -97,7 +98,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(btnScanQr)
 
         btnStartShare = Button(this).apply {
-            text = "4. Mulai Berbagi Layar"
+            text = "3. Mulai Berbagi Layar"
             isEnabled = false
             setOnClickListener {
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -130,7 +131,7 @@ class MainActivity : AppCompatActivity() {
 
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread { statusText.text = "Gagal koneksi ke server:\n${e.message}" }
+                runOnUiThread { statusText.text = "Gagal koneksi:\n${e.message}" }
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -139,10 +140,10 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (response.isSuccessful && responseData != null) {
                             deviceId = JSONObject(responseData).getString("device_id")
-                            statusText.text = "✅ BERHASIL TERHUBUNG!\n\nDevice ID: $deviceId\n\nSilakan klik 'Mulai Berbagi Layar'"
+                            statusText.text = "✅ TERHUBUNG!\n\nDevice ID: $deviceId\n\nKlik 'Mulai Berbagi Layar'"
                             btnStartShare.isEnabled = true
                         } else {
-                            statusText.text = "❌ Gagal Pairing. Token mungkin kadaluwarsa."
+                            statusText.text = "❌ Gagal Pairing. Token kadaluwarsa."
                         }
                     }
                 }

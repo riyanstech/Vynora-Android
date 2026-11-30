@@ -37,7 +37,7 @@ class WebRTCClient(
     private val TAG = "VYNORA_WEBRTC"
     private val API_BASE = "https://vynora-shadow.vercel.app"
     
-    // ✅ Gunakan instance OkHttp yang bisa di-reset (Evict)
+    // Instance OkHttp yang bisa di-reset
     private var client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
     private val executor = Executors.newSingleThreadScheduledExecutor()
@@ -207,27 +207,23 @@ class WebRTCClient(
         })
     }
 
-    // ✅ FUNGSI UTAMA YANG DIPERBAIKI: Clean Teardown & Socket Flush
     private fun createNewConnection() {
         Log.d(TAG, "Memulai pembuatan koneksi baru (Clean Teardown)...")
         
-        // 1. Hentikan semua polling secara paksa
         answerExecutor?.shutdownNow()
         answerExecutor = null
         iceExecutor?.shutdownNow()
         iceExecutor = null
         videoSender = null
 
-        // 2. Tutup koneksi WebRTC lama
         peerConnection?.close()
         peerConnection = null
 
-        // 3. ✅ FLUSH OKHTTP SOCKET (Ini yang membuat koneksi tidak menggantung)
-        client.dispatcher().cancelAll()
-        client.connectionPool().evictAll()
+        // ✅ PERBAIKAN: Hapus tanda kurung () pada dispatcher dan connectionPool
+        client.dispatcher.cancelAll()
+        client.connectionPool.evictAll()
         client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
-        // 4. ✅ DELAY 500ms: Beri waktu OS Android melepaskan Port UDP/TCP
         Handler(Looper.getMainLooper()).postDelayed({
             if (peerConnectionFactory == null) return@postDelayed
 
@@ -238,7 +234,7 @@ class WebRTCClient(
             
             val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply { 
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-                iceCandidatePoolSize = 5 // Pre-gather ICE
+                iceCandidatePoolSize = 5
             }
 
             peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
@@ -262,7 +258,7 @@ class WebRTCClient(
             Log.d(TAG, "Membuat SDP Offer baru...")
             createOffer()
             
-        }, 500) // Delay 500ms sangat krusial!
+        }, 500)
     }
 
     private fun createOffer() {
@@ -339,7 +335,6 @@ class WebRTCClient(
     private fun startPollingAnswer() {
         if (answerExecutor != null && !answerExecutor!!.isShutdown) return
         answerExecutor = Executors.newSingleThreadScheduledExecutor()
-        // Polling cepat 500ms
         answerExecutor!!.scheduleWithFixedDelay({
             if (peerConnection?.remoteDescription != null) { answerExecutor?.shutdown(); return@scheduleWithFixedDelay }
             client.newCall(Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId").build()).enqueue(object : Callback {
@@ -367,7 +362,6 @@ class WebRTCClient(
     private fun startPollingIce() {
         if (iceExecutor != null && !iceExecutor!!.isShutdown) return
         iceExecutor = Executors.newSingleThreadScheduledExecutor()
-        // Polling cepat 1000ms
         iceExecutor!!.scheduleWithFixedDelay({
             client.newCall(Request.Builder().url("$API_BASE/api/signaling/ice/$deviceId?role=child").build()).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
@@ -406,7 +400,9 @@ class WebRTCClient(
         executor.shutdown()
         answerExecutor?.shutdown()
         iceExecutor?.shutdown()
-        client.dispatcher().cancelAll()
-        client.connectionPool().evictAll()
+        
+        // ✅ PERBAIKAN: Hapus tanda kurung () pada dispatcher dan connectionPool
+        client.dispatcher.cancelAll()
+        client.connectionPool.evictAll()
     }
 }

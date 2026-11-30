@@ -27,6 +27,13 @@
             </intent-filter>
         </activity>
 
+        <!-- WAJIB DITAMBAHKAN: Activity Transparan untuk Izin Layar -->
+        <activity
+            android:name=".ScreenPermissionActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="portrait"

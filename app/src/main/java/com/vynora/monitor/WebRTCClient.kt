@@ -1,7 +1,8 @@
 package com.vynora.monitor
 
 import android.content.Context
-import android.media.projection.MediaProjection // PERBAIKAN 1: Import MediaProjection
+import android.content.Intent
+import android.media.projection.MediaProjection
 import android.util.Log
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,7 +24,8 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
     private var videoCapturer: VideoCapturer? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
 
-    fun initWebRTC(mediaProjection: MediaProjection) {
+    // PERBAIKAN: Parameter sekarang menerima Intent
+    fun initWebRTC(screenCaptureIntent: Intent) {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
         val eglBase = EglBase.create()
         
@@ -56,9 +58,11 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             override fun onAddTrack(receiver: RtpReceiver?, streams: Array<out MediaStream>?) {}
         })
 
-        // Setup Screen Capturer
-        videoCapturer = ScreenCapturerAndroid(mediaProjection, object : MediaProjection.Callback() {
-            override fun onStop() {}
+        // PERBAIKAN: Gunakan screenCaptureIntent di sini
+        videoCapturer = ScreenCapturerAndroid(screenCaptureIntent, object : MediaProjection.Callback() {
+            override fun onStop() {
+                Log.d(TAG, "Screen capture stopped")
+            }
         })
         surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase.eglBaseContext)
         val videoSource = peerConnectionFactory?.createVideoSource(false)
@@ -120,7 +124,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         val body = json.toString().toRequestBody("application/json".toMediaType())
         val request = Request.Builder().url("$API_BASE/api/signaling/ice").post(body).build()
         
-        // PERBAIKAN 2: Ganti enqueue(null) dengan dummy callback
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
             override fun onResponse(call: Call, response: Response) { response.close() }

@@ -33,6 +33,11 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
-    // Library WebRTC untuk nanti
+    
+    // Library WebRTC (Untuk nanti)
     implementation 'io.getstream:stream-webrtc-android:1.0.0'
+    
+    // Library BARU: Scanner QR dan Koneksi API
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

@@ -23,7 +23,7 @@ class ScreenShareService : Service() {
         createNotificationChannel()
         val notification = NotificationCompat.Builder(this, "VynoraChannel")
             .setContentTitle("Vynora Monitoring Aktif")
-            .setContentText("Layar perangkat sedang diamankan")
+            .setContentText("Perangkat Anda sedang diamankan oleh Vynora")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setOngoing(true)
             .build()
@@ -43,8 +43,7 @@ class ScreenShareService : Service() {
         if (currentDeviceId != null && screenIntent != null) {
             if (webRTCClient == null) {
                 updateStatus("online")
-                startHeartbeat() // ✅ Jalankan detak jantung
-                
+                startHeartbeat()
                 webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
                 webRTCClient?.startStreaming(screenIntent)
             } else {
@@ -54,10 +53,9 @@ class ScreenShareService : Service() {
             stopSelf()
         }
 
-        return START_STICKY // ✅ Ubah ke START_STICKY agar service tidak mudah mati
+        return START_STICKY 
     }
 
-    // ✅ Fungsi Heartbeat: Beri tahu server tiap 30 detik kalau kita masih hidup
     private fun startHeartbeat() {
         heartbeatExecutor.scheduleWithFixedDelay({
             val json = JSONObject().apply { put("device_id", currentDeviceId); put("status", "online") }
@@ -86,7 +84,7 @@ class ScreenShareService : Service() {
     }
 
     override fun onDestroy() {
-        updateStatus("offline") // ✅ Beri tahu server kalau aplikasi ditutup
+        updateStatus("offline")
         webRTCClient?.close()
         heartbeatExecutor.shutdown()
         super.onDestroy()

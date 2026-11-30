@@ -1,6 +1,8 @@
 package com.vynora.monitor
 
 import android.content.Context
+import android.content.Intent
+import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -15,13 +17,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class WebRTCClient(private val context: Context, private val deviceId: String) {
-    private val TAG = "VYNORA_CAMERA"
+    private val TAG = "VYNORA_WEBRTC"
     private val API_BASE = "https://vynora-shadow.vercel.app"
     private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
     
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private var peerConnectionFactory: PeerConnectionFactory? = null
-    private var videoCapturer: CameraVideoCapturer? = null
+    private var videoCapturer: VideoCapturer? = null
     private var videoSource: VideoSource? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var eglBase: EglBase? = null
@@ -35,10 +37,11 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         }
     }
 
-    fun startCameraStreaming() {
+    fun startStreaming(screenCaptureIntent: Intent) {
+        // WebRTC WAJIB diinisialisasi di Main Thread
         Handler(Looper.getMainLooper()).post {
             try {
-                Log.d(TAG, "Inisialisasi WebRTC & Kamera...")
+                Log.d(TAG, "Memulai Inisialisasi WebRTC...")
                 PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
                 eglBase = EglBase.create()
                 val encoderFactory = DefaultVideoEncoderFactory(eglBase!!.eglBaseContext, true, true)
@@ -49,71 +52,36 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                     .setVideoDecoderFactory(decoderFactory)
                     .createPeerConnectionFactory()
 
-                // INISIALISASI KAMERA
-                val cameraEnumerator = Camera2Enumerator(context)
-                val deviceNames = cameraEnumerator.deviceNames
-                var selectedCamera: CameraVideoCapturer? = null
-
-                // Prioritaskan kamera depan
-                for (deviceName in deviceNames) {
-                    if (cameraEnumerator.isFrontFacing(deviceName)) {
-                        selectedCamera = cameraEnumerator.createCapturer(deviceName, null)
-                        Log.d(TAG, "Menggunakan kamera depan: $deviceName")
-                        break
-                    }
-                }
-                
-                // Jika tidak ada kamera depan, gunakan kamera pertama yang tersedia (biasanya belakang)
-                if (selectedCamera == null && deviceNames.isNotEmpty()) {
-                    selectedCamera = cameraEnumerator.createCapturer(deviceNames[0], null)
-                    Log.d(TAG, "Menggunakan kamera default: ${deviceNames[0]}")
-                }
-
-                if (selectedCamera == null) {
-                    throw Exception("Tidak ada kamera yang terdeteksi di perangkat ini.")
-                }
-
-                videoCapturer = selectedCamera
+                videoCapturer = ScreenCapturerAndroid(screenCaptureIntent, object : MediaProjection.Callback() {
+                    override fun onStop() { Log.d(TAG, "Screen capture stopped") }
+                })
                 surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase!!.eglBaseContext)
                 videoSource = peerConnectionFactory?.createVideoSource(false)
                 videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
                 
-                // Mulai tangkap gambar (Resolusi 720p)
+                // Resolusi 720p (aman untuk Android jadul)
                 videoCapturer?.startCapture(720, 1280, 30)
 
                 createNewConnection()
                 startResetPolling()
-                showToast("Kamera Aktif. Menunggu Orang Tua...")
+                showToast("WebRTC Siap. Menunggu Orang Tua...")
+                Log.d(TAG, "WebRTC Siap. Menunggu perintah reset dari Orang Tua.")
             } catch (e: Exception) {
-                Log.e(TAG, "FATAL ERROR Gagal memulai Kamera", e)
-                showToast("Gagal kamera: ${e.message}")
+                Log.e(TAG, "FATAL ERROR Gagal memulai WebRTC", e)
+                showToast("Gagal memulai layar: ${e.message}")
             }
         }
     }
 
     private fun createNewConnection() {
+        // Dipanggil di dalam Handler Main Looper
         peerConnection?.close()
         peerConnection = null
 
-        // KONFIGURASI TURN SERVER METERED (Berdasarkan kredensial Anda)
+        // HANYA GUNAKAN STUN GOOGLE (TURN OpenRelay sudah mati)
         val iceServers = listOf(
-            PeerConnection.IceServer.builder("stun:stun.relay.metered.ca:80").createIceServer(),
-            PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80")
-                .setUsername("49e044d156579e73db8bc010")
-                .setPassword("n6/eFZoSEq6DWzEV")
-                .createIceServer(),
-            PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80?transport=tcp")
-                .setUsername("49e044d156579e73db8bc010")
-                .setPassword("n6/eFZoSEq6DWzEV")
-                .createIceServer(),
-            PeerConnection.IceServer.builder("turn:global.relay.metered.ca:443")
-                .setUsername("49e044d156579e73db8bc010")
-                .setPassword("n6/eFZoSEq6DWzEV")
-                .createIceServer(),
-            PeerConnection.IceServer.builder("turns:global.relay.metered.ca:443?transport=tcp")
-                .setUsername("49e044d156579e73db8bc010")
-                .setPassword("n6/eFZoSEq6DWzEV")
-                .createIceServer()
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
         )
         
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers)
@@ -124,17 +92,21 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                 candidate?.let { sendIceCandidate(it) }
             }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
-            override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
+            override fun onSignalingChange(state: PeerConnection.SignalingState?) {
+                Log.d(TAG, "Signaling State: $state")
+            }
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
-                Log.d(TAG, "ICE State: $state")
+                Log.d(TAG, "ICE Connection State: $state")
                 if (state == PeerConnection.IceConnectionState.CONNECTED) {
                     showToast("✅ Terhubung ke Orang Tua!")
                 } else if (state == PeerConnection.IceConnectionState.FAILED) {
-                    showToast("❌ Koneksi Gagal. Jaringan memblokir.")
+                    showToast("❌ Koneksi Gagal. Jaringan memblokir P2P.")
                 }
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
+            override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {
+                Log.d(TAG, "ICE Gathering State: $state")
+            }
             override fun onAddStream(stream: MediaStream?) {}
             override fun onRemoveStream(stream: MediaStream?) {}
             override fun onDataChannel(dc: DataChannel?) {}
@@ -145,6 +117,7 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         val newVideoTrack = peerConnectionFactory?.createVideoTrack("video0", videoSource)
         newVideoTrack?.let { 
             peerConnection?.addTrack(it, listOf("stream0"))
+            Log.d(TAG, "Video Track berhasil ditambahkan ke PeerConnection")
         }
         
         createOffer()
@@ -159,7 +132,8 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                     if (response.isSuccessful) {
                         val body = response.body?.string()
                         if (body != null && JSONObject(body).getBoolean("reset")) {
-                            Log.d(TAG, "Reset diterima! Koneksi ulang...")
+                            Log.d(TAG, "PERINTAH RESET DITERIMA DARI ORANG TUA!")
+                            // WAJIB KEMBALI KE MAIN THREAD UNTUK MEMBUAT KONEKSI BARU
                             Handler(Looper.getMainLooper()).post {
                                 answerExecutor?.shutdown()
                                 iceExecutor?.shutdown()
@@ -175,20 +149,24 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
     private fun createOffer() {
         val sdpMediaConstraints = MediaConstraints()
         sdpMediaConstraints.mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
-        sdpMediaConstraints.mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true")) // Opsional: jika ingin suara
+        sdpMediaConstraints.mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
 
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription?) {
                 sdp?.let {
+                    Log.d(TAG, "SDP Offer berhasil dibuat. Mengirim ke server...")
                     peerConnection?.setLocalDescription(SimpleSdpObserver(), it)
                     sendSdpOffer(it.description)
                 }
             }
             override fun onCreateFailure(error: String?) { 
-                Log.e(TAG, "Gagal buat Offer: $error")
+                Log.e(TAG, "GAGAL MEMBUAT OFFER: $error")
+                showToast("Gagal membuat tawaran: $error")
             }
             override fun onSetSuccess() {}
-            override fun onSetFailure(error: String?) {}
+            override fun onSetFailure(error: String?) {
+                Log.e(TAG, "Gagal set Local Description: $error")
+            }
         }, sdpMediaConstraints)
     }
 
@@ -201,11 +179,16 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         val request = Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()
         
         client.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
+            override fun onFailure(call: Call, e: IOException) {
+                Log.e(TAG, "KONEKSI KE SERVER GAGAL: ${e.message}")
+            }
             override fun onResponse(call: Call, response: Response) {
                 if (response.isSuccessful) {
+                    Log.d(TAG, "Offer berhasil terkirim ke server Vercel!")
                     startPollingAnswer()
                     startPollingIce()
+                } else {
+                    Log.e(TAG, "Server menolak offer. Kode: ${response.code}")
                 }
             }
         })
@@ -251,10 +234,21 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                                 val answer = SessionDescription(SessionDescription.Type.ANSWER, answerSdp)
                                 
                                 Handler(Looper.getMainLooper()).post {
-                                    peerConnection?.setRemoteDescription(SimpleSdpObserver(), answer)
+                                    peerConnection?.setRemoteDescription(object : SdpObserver {
+                                        override fun onCreateSuccess(p0: SessionDescription?) {}
+                                        override fun onCreateFailure(p0: String?) {}
+                                        override fun onSetSuccess() {
+                                            Log.d(TAG, "Remote Answer berhasil di-set!")
+                                        }
+                                        override fun onSetFailure(error: String?) {
+                                            Log.e(TAG, "Gagal set Remote Answer: $error")
+                                        }
+                                    }, answer)
                                 }
                                 answerExecutor?.shutdown()
-                            } catch (e: Exception) {}
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error parse answer: ${e.message}")
+                            }
                         }
                     }
                 }

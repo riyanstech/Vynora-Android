@@ -56,9 +56,8 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             videoSource = peerConnectionFactory?.createVideoSource(false)
             videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
             
-            // GUNAKAN RESOLUSI ASLI LAYAR HP
-            val metrics = context.resources.displayMetrics
-            videoCapturer?.startCapture(metrics.widthPixels, metrics.heightPixels, 30)
+            // PERBAIKAN: Paksa resolusi 720p (1280x720) agar encoder tidak crash di Android jadul
+            videoCapturer?.startCapture(720, 1280, 30)
 
             createNewConnection()
             startResetPolling()
@@ -73,7 +72,19 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
         peerConnection?.close()
         peerConnection = null
 
-        val iceServers = listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+        // PERBAIKAN: Tambahkan TURN Server (OpenRelay) agar tembus jaringan seluler (ISAT)
+        val iceServers = listOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("turn:openrelay.metered.ca:80")
+                .setUsername("openrelayproject")
+                .setPassword("openrelayproject")
+                .createIceServer(),
+            PeerConnection.IceServer.builder("turn:openrelay.metered.ca:443")
+                .setUsername("openrelayproject")
+                .setPassword("openrelayproject")
+                .createIceServer()
+        )
+        
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers)
         rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
 
@@ -82,13 +93,15 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                 candidate?.let { sendIceCandidate(it) }
             }
             override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
-            override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
+            override fun onSignalingChange(state: PeerConnection.SignalingState?) {
+                Log.d(TAG, "Signaling State: $state")
+            }
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
                 Log.d(TAG, "ICE State: $state")
                 if (state == PeerConnection.IceConnectionState.CONNECTED) {
                     showToast("✅ Terhubung ke Orang Tua!")
                 } else if (state == PeerConnection.IceConnectionState.FAILED) {
-                    showToast("❌ Koneksi gagal. Menunggu reset...")
+                    showToast("❌ Koneksi Gagal. Jaringan memblokir (Butuh TURN Server yang lebih baik).")
                 }
             }
             override fun onIceConnectionReceivingChange(receiving: Boolean) {}
@@ -142,7 +155,6 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
             }
             override fun onCreateFailure(error: String?) { 
                 Log.e(TAG, "Offer fail: $error")
-                showToast("Gagal membuat tawaran koneksi: $error")
             }
             override fun onSetSuccess() {}
             override fun onSetFailure(error: String?) {}
@@ -210,7 +222,17 @@ class WebRTCClient(private val context: Context, private val deviceId: String) {
                             try {
                                 val answerSdp = JSONObject(bodyStr).getString("sdp")
                                 val answer = SessionDescription(SessionDescription.Type.ANSWER, answerSdp)
-                                peerConnection?.setRemoteDescription(SimpleSdpObserver(), answer)
+                                
+                                peerConnection?.setRemoteDescription(object : SdpObserver {
+                                    override fun onCreateSuccess(p0: SessionDescription?) {}
+                                    override fun onCreateFailure(p0: String?) {}
+                                    override fun onSetSuccess() {
+                                        Log.d(TAG, "Remote Description (Answer) berhasil diset!")
+                                    }
+                                    override fun onSetFailure(error: String?) {
+                                        Log.e(TAG, "Gagal set Remote Answer: $error")
+                                    }
+                                }, answer)
                                 answerExecutor?.shutdown()
                             } catch (e: Exception) {}
                         }

@@ -21,6 +21,9 @@ jobs:
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
+      with:
+        gradle-version: 8.5  # Menentukan versi Gradle yang kompatibel dengan AGP 8.2.0
+        cache: gradle        # Mengaktifkan cache untuk mempercepat build berikutnya
 
     - name: Build with Gradle
       run: gradle assembleDebug

@@ -5,15 +5,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    
-    <!-- Izin untuk Foreground Service -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- Fitur kamera opsional tapi disarankan -->
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -35,10 +32,9 @@
             android:screenOrientation="portrait"
             tools:replace="screenOrientation" />
 
-        <!-- Service Baru untuk Kamera -->
         <service
-            android:name=".CameraService"
-            android:foregroundServiceType="camera"
+            android:name=".ScreenShareService"
+            android:foregroundServiceType="mediaProjection|camera"
             android:exported="false" />
     </application>
 </manifest>

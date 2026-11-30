@@ -37,7 +37,7 @@ class WebRTCClient(
     private val TAG = "VYNORA_WEBRTC"
     private val API_BASE = "https://vynora-shadow.vercel.app"
     private var client = OkHttpClient.Builder()
-        .readTimeout(15, TimeUnit.SECONDS)   // long-poll butuh > 8 detik
+        .readTimeout(15, TimeUnit.SECONDS)
         .connectTimeout(5, TimeUnit.SECONDS)
         .build()
 
@@ -76,7 +76,6 @@ class WebRTCClient(
                     .createPeerConnectionFactory()
 
                 startCapturerForMode(ShareMode.SCREEN)
-                // ✅ FIRST-CONNECT: no delay, langsung connect
                 createNewConnection(withDelay = false)
                 startResetPolling()
                 startCommandPolling()
@@ -99,7 +98,6 @@ class WebRTCClient(
 
                 currentMode = ShareMode.SCREEN
                 startCapturerForMode(ShareMode.SCREEN)
-                // ✅ SWITCH KE LAYAR dari kamera: butuh delay release hardware
                 createNewConnection(withDelay = true)
                 updateDeviceSource(ShareMode.SCREEN)
                 showToast("Beralih ke Layar")
@@ -148,11 +146,14 @@ class WebRTCClient(
             when (mode) {
                 ShareMode.SCREEN -> {
                     val dm = context.resources.displayMetrics
-                    val w = if (dm.widthPixels % 2 == 0) dm.widthPixels else dm.widthPixels - 1
-                    val h = if (dm.heightPixels % 2 == 0) dm.heightPixels else dm.heightPixels - 1
-                    videoCapturer?.startCapture(w, h, 30)
+                    val scale = 1280f / maxOf(dm.widthPixels, dm.heightPixels)
+                    val w = ((dm.widthPixels * scale).toInt() / 2) * 2
+                    val h = ((dm.heightPixels * scale).toInt() / 2) * 2
+                    videoCapturer?.startCapture(w, h, 24)
                 }
-                else -> videoCapturer?.startCapture(1280, 720, 30)
+                else -> {
+                    videoCapturer?.startCapture(1280, 720, 24)
+                }
             }
             currentMode = mode
         } catch (e: Exception) {
@@ -178,11 +179,10 @@ class WebRTCClient(
                 videoSource?.dispose()
                 videoSource = null
 
-                // ✅ SWITCH SOURCE: butuh delay 600ms agar hardware release
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         startCapturerForMode(mode)
-                        createNewConnection(withDelay = false) // sudah di-delay di atas
+                        createNewConnection(withDelay = false)
                         updateDeviceSource(mode)
                         showToast("Beralih ke ${labelFor(mode)}")
                     } catch (e: Exception) {
@@ -214,7 +214,6 @@ class WebRTCClient(
     }
 
     private fun startCommandPolling() {
-        // ✅ OPTIMASI: 500ms (dari sebelumnya 2000ms) → switch source terasa instan
         executor.scheduleWithFixedDelay({
             val req = Request.Builder()
                 .url("$API_BASE/api/signaling/command/$deviceId")
@@ -257,11 +256,6 @@ class WebRTCClient(
         })
     }
 
-    /**
-     * ✅ FIX UTAMA:
-     * @param withDelay false untuk first-connect (instan)
-     *                  true untuk switch source (release hardware)
-     */
     private fun createNewConnection(withDelay: Boolean = false) {
         answerExecutor?.shutdownNow(); answerExecutor = null
         iceExecutor?.shutdownNow(); iceExecutor = null
@@ -281,6 +275,7 @@ class WebRTCClient(
             val iceServers = listOf(
                 PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun.twilio.com:3478").createIceServer(),
                 PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80")
                     .setUsername("49e044d156579e73db8bc010")
                     .setPassword("n6/eFZoSEq6DWzEV")
@@ -289,9 +284,7 @@ class WebRTCClient(
 
             val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-                // ✅ PRE-WARM ICE POOL: 10 candidate siap sebelum diminta
                 iceCandidatePoolSize = 10
-                // ✅ Terus-menerus gathering (trickle ICE yang benar)
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                 bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
                 rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
@@ -301,7 +294,9 @@ class WebRTCClient(
                 override fun onIceCandidate(c: IceCandidate?) { c?.let { sendIceCandidate(it) } }
                 override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
                 override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
-                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
+                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {
+                    Log.d(TAG, "ICE State: $s")
+                }
                 override fun onIceConnectionReceivingChange(r: Boolean) {}
                 override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
                 override fun onAddStream(s: MediaStream?) {}
@@ -316,7 +311,6 @@ class WebRTCClient(
                     videoSender = peerConnection?.addTrack(it, listOf("stream0"))
                 }
             }
-
             createOffer()
         }, delayMs)
     }
@@ -328,11 +322,9 @@ class WebRTCClient(
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription?) {
                 sdp?.let {
-                    // ✅ Set local description → callback ON SET SUCCESS (tidak tunggu ICE)
                     peerConnection?.setLocalDescription(object : SdpObserver {
                         override fun onCreateSuccess(p0: SessionDescription?) {}
                         override fun onSetSuccess() {
-                            // Kirim offer SEGERA (trickle ICE, jangan tunggu candidates)
                             applyBitrate()
                             sendSdpOffer(it.description)
                         }
@@ -352,10 +344,10 @@ class WebRTCClient(
             val params = videoSender?.parameters ?: return
             if (params.encodings.isNullOrEmpty()) return
             params.encodings.forEach { enc ->
-                enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 4_000_000 else 2_500_000
-                enc.maxFramerate = 30
+                enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 2_500_000 else 1_500_000
+                enc.maxFramerate = 24
             }
-            params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+            params.degradationPreference = RtpParameters.DegradationPreference.BALANCED
             videoSender?.setParameters(params)
         } catch (e: Exception) {}
     }
@@ -419,7 +411,6 @@ class WebRTCClient(
                 answerExecutor?.shutdown()
                 return@scheduleWithFixedDelay
             }
-            // ✅ Long-poll: server tunggu sampai answer ada (max 8 detik)
             client.newCall(
                 Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId&timeout=8").build()
             ).enqueue(object : Callback {

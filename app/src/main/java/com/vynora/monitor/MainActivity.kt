@@ -16,6 +16,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.*
@@ -35,13 +36,11 @@ class MainActivity : AppCompatActivity() {
         if (result.contents != null) prosesHasilScan(result.contents)
     }
 
-    // Launcher untuk minta izin Screen Capture
     private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
             val intent = Intent(this, ScreenShareService::class.java).apply {
                 putExtra("DEVICE_ID", deviceId)
-                putExtra("RESULT_CODE", result.resultCode)
-                putExtra("DATA", result.data)
+                putExtra("DATA", result.data) // Ini adalah Intent yang dibutuhkan WebRTC
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
@@ -97,10 +96,9 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(btnScanQr)
 
-        // TOMBOL BARU UNTUK SCREEN SHARING
         btnStartShare = Button(this).apply {
             text = "4. Mulai Berbagi Layar"
-            isEnabled = false // Nonaktifkan sampai pairing sukses
+            isEnabled = false
             setOnClickListener {
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
@@ -142,7 +140,7 @@ class MainActivity : AppCompatActivity() {
                         if (response.isSuccessful && responseData != null) {
                             deviceId = JSONObject(responseData).getString("device_id")
                             statusText.text = "✅ BERHASIL TERHUBUNG!\n\nDevice ID: $deviceId\n\nSilakan klik 'Mulai Berbagi Layar'"
-                            btnStartShare.isEnabled = true // Aktifkan tombol share
+                            btnStartShare.isEnabled = true
                         } else {
                             statusText.text = "❌ Gagal Pairing. Token mungkin kadaluwarsa."
                         }

@@ -1,9 +1,8 @@
 package com.vynora.monitor
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +12,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.*
@@ -26,35 +26,17 @@ class MainActivity : AppCompatActivity() {
     private val API_BASE = "https://vynora-shadow.vercel.app"
     private var deviceId: String? = null
     private lateinit var statusText: TextView
-    private lateinit var btnStartShare: Button
+    private lateinit var btnStartCamera: Button
 
     private val barcodeLauncher = registerForActivityResult(ScanContract()) { result ->
         if (result.contents != null) prosesHasilScan(result.contents)
     }
 
-    private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        val allGranted = permissions.entries.all { it.value }
-        if (allGranted) {
-            Toast.makeText(this, "Izin diberikan", Toast.LENGTH_SHORT).show()
+    private val requestCameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+        if (isGranted) {
+            startCameraService()
         } else {
-            Toast.makeText(this, "Izin diperlukan untuk berbagi layar", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private val screenCaptureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == RESULT_OK && result.data != null) {
-            val intent = Intent(this, ScreenShareService::class.java).apply {
-                putExtra("DEVICE_ID", deviceId)
-                putExtra("DATA", result.data)
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
-            } else {
-                startService(intent)
-            }
-            statusText.text = "✅ Status: Sedang Berbagi Layar..."
-        } else {
-            statusText.text = "❌ Izin berbagi layar ditolak."
+            Toast.makeText(this, "Izin kamera ditolak. Aplikasi tidak bisa berjalan.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -73,20 +55,8 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(statusText)
 
-        val btnCamera = Button(this).apply {
-            text = "1. Izinkan Kamera & Mikrofon"
-            setOnClickListener {
-                val permissions = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                requestPermissionLauncher.launch(permissions.toTypedArray())
-            }
-        }
-        layout.addView(btnCamera)
-
         val btnScanQr = Button(this).apply {
-            text = "2. Scan QR Code (Pairing)"
+            text = "1. Scan QR Code (Pairing)"
             setOnClickListener {
                 val options = ScanOptions()
                 options.setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -97,17 +67,39 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(btnScanQr)
 
-        btnStartShare = Button(this).apply {
-            text = "3. Mulai Berbagi Layar"
+        btnStartCamera = Button(this).apply {
+            text = "2. Mulai Siarkan Kamera"
             isEnabled = false
             setOnClickListener {
-                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                screenCaptureLauncher.launch(mpm.createScreenCaptureIntent())
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    startCameraService()
+                } else {
+                    requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                }
             }
         }
-        layout.addView(btnStartShare)
+        layout.addView(btnStartCamera)
 
         setContentView(layout)
+    }
+
+    private fun startCameraService() {
+        if (deviceId == null) {
+            Toast.makeText(this, "Lakukan Pairing terlebih dahulu!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val intent = Intent(this, CameraService::class.java).apply {
+            putExtra("DEVICE_ID", deviceId)
+        }
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        
+        statusText.text = "✅ Status: Sedang Menyiarkan Kamera...\n(Aplikasi boleh di-minimize, kamera tetap jalan)"
     }
 
     private fun prosesHasilScan(url: String) {
@@ -123,8 +115,8 @@ class MainActivity : AppCompatActivity() {
     private fun pairingKeServer(token: String) {
         val client = OkHttpClient()
         val json = JSONObject().apply {
-            put("name", "Android Native App")
-            put("browser", "Native Device")
+            put("name", "Android Camera Node")
+            put("browser", "Native Service")
         }
         val body = json.toString().toRequestBody("application/json".toMediaType())
         val request = Request.Builder().url("$API_BASE/api/pair/confirm?token=$token").post(body).build()
@@ -140,8 +132,8 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (response.isSuccessful && responseData != null) {
                             deviceId = JSONObject(responseData).getString("device_id")
-                            statusText.text = "✅ TERHUBUNG!\n\nDevice ID: $deviceId\n\nKlik 'Mulai Berbagi Layar'"
-                            btnStartShare.isEnabled = true
+                            statusText.text = "✅ BERHASIL TERHUBUNG!\n\nDevice ID: $deviceId\n\nKlik 'Mulai Siarkan Kamera'"
+                            btnStartCamera.isEnabled = true
                         } else {
                             statusText.text = "❌ Gagal Pairing. Token kadaluwarsa."
                         }

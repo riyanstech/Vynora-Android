@@ -31,17 +31,18 @@ class ScreenShareService : Service() {
         val screenCaptureIntent = intent?.getParcelableExtra<Intent>("DATA")
 
         if (currentDeviceId != null && screenCaptureIntent != null) {
-            // Lapor ke server bahwa perangkat ONLINE
             updateStatus("online")
             
-            webRTCClient = WebRTCClient(this, currentDeviceId!!)
-            webRTCClient?.initWebRTC(screenCaptureIntent)
+            // JANGAN buat instance baru jika sudah ada (mencegah tumpang tindih)
+            if (webRTCClient == null) {
+                webRTCClient = WebRTCClient(this, currentDeviceId!!)
+                webRTCClient?.startStreaming(screenCaptureIntent)
+            }
         }
 
         return START_NOT_STICKY
     }
 
-    // Fungsi BARU untuk update status ke Vercel
     private fun updateStatus(status: String) {
         val client = OkHttpClient()
         val json = JSONObject().apply {
@@ -66,7 +67,6 @@ class ScreenShareService : Service() {
     }
 
     override fun onDestroy() {
-        // Lapor ke server bahwa perangkat OFFLINE saat layanan dihentikan
         if (currentDeviceId != null) {
             updateStatus("offline")
         }

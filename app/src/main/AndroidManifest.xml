@@ -5,8 +5,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
@@ -27,7 +25,6 @@
             </intent-filter>
         </activity>
 
-        <!-- WAJIB DITAMBAHKAN: Activity Transparan untuk Izin Layar -->
         <activity
             android:name=".ScreenPermissionActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
@@ -39,6 +36,7 @@
             android:screenOrientation="portrait"
             tools:replace="screenOrientation" />
 
+        <!-- Gunakan foregroundServiceType yang sesuai -->
         <service
             android:name=".ScreenShareService"
             android:foregroundServiceType="mediaProjection|camera"

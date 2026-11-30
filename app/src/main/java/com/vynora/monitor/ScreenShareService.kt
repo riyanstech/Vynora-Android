@@ -1,7 +1,6 @@
 package com.vynora.monitor
 
 import android.app.*
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
@@ -28,16 +27,25 @@ class ScreenShareService : Service() {
         startForeground(1, notification)
 
         currentDeviceId = intent?.getStringExtra("DEVICE_ID")
-        val screenCaptureIntent = intent?.getParcelableExtra<Intent>("DATA")
+        
+        // PERBAIKAN KRITIS: Penanganan Intent untuk Android 13+ (SDK 33/34)
+        val screenCaptureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent?.getParcelableExtra("DATA", Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent?.getParcelableExtra("DATA")
+        }
 
         if (currentDeviceId != null && screenCaptureIntent != null) {
             updateStatus("online")
             
-            // JANGAN buat instance baru jika sudah ada (mencegah tumpang tindih)
             if (webRTCClient == null) {
                 webRTCClient = WebRTCClient(this, currentDeviceId!!)
                 webRTCClient?.startStreaming(screenCaptureIntent)
             }
+        } else {
+            // Jika intent null, matikan service agar tidak menggantung
+            stopSelf()
         }
 
         return START_NOT_STICKY

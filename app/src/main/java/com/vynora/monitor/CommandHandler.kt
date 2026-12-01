@@ -12,17 +12,12 @@ import org.json.JSONObject
 
 class CommandHandler(
     private val context: Context,
-    private val deviceId: String,
-    private val triggerScreenshot: () -> Unit // Callback ke WebRTCClient
+    private val deviceId: String
 ) {
     private val TAG = "VYNORA_CMD"
 
     fun handleCommand(commandType: String, payload: String) {
         when (commandType) {
-            "screenshot" -> {
-                Log.d(TAG, "Memicu pengambilan gambar dari Video Stream...")
-                triggerScreenshot()
-            }
             "list_apps" -> listApps()
             "run_app" -> runApp(payload)
             "uninstall" -> uninstallApp(payload)
@@ -46,7 +41,6 @@ class CommandHandler(
             appInfo.put("name", pm.getApplicationLabel(app).toString())
             jsonArray.put(appInfo)
         }
-        // Anda bisa mengirim data JSON ini ke server (endpoint baru)
         Log.d(TAG, "Daftar aplikasi ditemukan: ${jsonArray.length()}")
         showToast("Berhasil memindai ${jsonArray.length()} aplikasi")
     }

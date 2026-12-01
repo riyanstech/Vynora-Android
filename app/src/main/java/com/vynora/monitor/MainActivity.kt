@@ -38,8 +38,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        if (permissions.entries.all { it.value }) {
-            Toast.makeText(this, "Izin berhasil diberikan", Toast.LENGTH_SHORT).show()
+        val allGranted = permissions.entries.all { it.value }
+        if (allGranted) {
+            Toast.makeText(this, "Semua izin berhasil diberikan", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(this, "Beberapa izin ditolak, beberapa fitur mungkin tidak berfungsi", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -65,7 +68,6 @@ class MainActivity : AppCompatActivity() {
         tvStatusDesc = findViewById(R.id.tv_status_desc)
         btnStartShare = findViewById(R.id.btn_start_share)
 
-        // ✅ AMBIL ID DARI MEMORI (Tidak perlu scan ulang)
         val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
         deviceId = prefs.getString("device_id", null)
 
@@ -76,8 +78,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
-            val permissions = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+            // ✅ TAMBAHKAN IZIN FILE DI SINI
+            val permissions = mutableListOf(
+                Manifest.permission.CAMERA, 
+                Manifest.permission.RECORD_AUDIO
+            )
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+                permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
+                permissions.add(Manifest.permission.READ_MEDIA_VIDEO)
+                permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
+            } else {
+                permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+                permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+            
             requestPermissionLauncher.launch(permissions.toTypedArray())
         }
 
@@ -154,7 +170,6 @@ class MainActivity : AppCompatActivity() {
                     if (response.isSuccessful && response.body != null) {
                         deviceId = JSONObject(response.body!!.string()).getString("device_id")
                         
-                        // ✅ SIMPAN KE MEMORI PERMANEN
                         getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
                             .edit().putString("device_id", deviceId).apply()
                         

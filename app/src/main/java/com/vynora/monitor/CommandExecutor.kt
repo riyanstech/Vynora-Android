@@ -124,13 +124,22 @@ object CommandExecutor {
 
     private fun openApp(context: Context, packageName: String): String {
         return try {
-            val intent = context.packageManager.getLaunchIntentForPackage(packageName.trim())
+            // METODE 1: Cara Resmi (Butuh izin QUERY_ALL_PACKAGES)
+            var intent = context.packageManager.getLaunchIntentForPackage(packageName.trim())
             if (intent != null) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
                 context.startActivity(intent)
-                "Berhasil membuka aplikasi: $packageName"
+                return "Berhasil membuka aplikasi: $packageName (Direct)"
+            }
+
+            // METODE 2: Trik Monkey via Shell (Anti-blokir Android 11+)
+            val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", "monkey -p $packageName -c android.intent.category.LAUNCHER 1"))
+            process.waitFor()
+            
+            if (process.exitValue() == 0) {
+                return "Berhasil membuka aplikasi: $packageName (Shell)"
             } else {
-                "Gagal: Aplikasi $packageName tidak terpasang di HP ini."
+                return "Gagal: Aplikasi $packageName tidak terpasang atau tidak memiliki launcher."
             }
         } catch (e: Exception) {
             "Error: Izin background ditolak. (${e.message})"

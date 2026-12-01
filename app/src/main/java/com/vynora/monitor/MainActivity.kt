@@ -8,6 +8,8 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,13 +60,10 @@ class MainActivity : AppCompatActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
             val denied = permissions.filterValues { !it }.keys
             if (denied.isEmpty()) {
-                Toast.makeText(this, "Semua izin berhasil diberikan", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Izin dasar diberikan", Toast.LENGTH_SHORT).show()
+                cekIzinPenyimpanan()
             } else {
-                Toast.makeText(
-                    this,
-                    "Izin ditolak: ${denied.joinToString()}",
-                    Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this, "Beberapa izin ditolak. Fitur mungkin terbatas.", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -102,7 +101,15 @@ class MainActivity : AppCompatActivity() {
         updateUIState(if (deviceId != null) "paired" else "unpaired")
 
         findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
-            val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            val perms = mutableListOf(
+                Manifest.permission.CAMERA, 
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.READ_SMS,
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 perms.add(Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -135,13 +142,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Fungsi untuk meminta izin file manager (Android 11+)
+    private fun cekIzinPenyimpanan() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (!Environment.isExternalStorageManager()) {
+                Toast.makeText(this, "Mohon izinkan akses semua file untuk fitur Transfer", Toast.LENGTH_LONG).show()
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+                intent.data = Uri.parse("package:$packageName")
+                startActivity(intent)
+            }
+        }
+    }
+
     private fun updateUIState(state: String) {
         runOnUiThread {
             when (state) {
                 "unpaired" -> {
-                    cardStatus.setCardBackgroundColor(
-                        ContextCompat.getColor(this, R.color.status_red_bg)
-                    )
+                    cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_red_bg))
                     imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_red))
                     tvStatusTitle.text = "Belum Terhubung"
@@ -150,9 +167,7 @@ class MainActivity : AppCompatActivity() {
                     btnStartShare.text = "Mulai Berbagi Layar"
                 }
                 "paired" -> {
-                    cardStatus.setCardBackgroundColor(
-                        ContextCompat.getColor(this, R.color.status_blue_bg)
-                    )
+                    cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
                     imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_blue))
                     tvStatusTitle.text = "Siap Berbagi"
@@ -161,9 +176,7 @@ class MainActivity : AppCompatActivity() {
                     btnStartShare.text = "Mulai Berbagi Layar"
                 }
                 "active" -> {
-                    cardStatus.setCardBackgroundColor(
-                        ContextCompat.getColor(this, R.color.status_green_bg)
-                    )
+                    cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))
                     imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_green))
                     tvStatusTitle.text = "Aktif Berbagi"

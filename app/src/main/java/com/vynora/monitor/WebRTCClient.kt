@@ -1,13 +1,10 @@
 package com.vynora.monitor
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -39,20 +36,12 @@ class WebRTCClient(
 ) {
     private val TAG = "VYNORA_WEBRTC"
     private val API_BASE = "https://vynora-shadow.vercel.app"
-    
-    // OkHttp Client dengan timeout untuk long-polling
     private var client = OkHttpClient.Builder()
         .readTimeout(15, TimeUnit.SECONDS)
         .connectTimeout(5, TimeUnit.SECONDS)
         .build()
 
-    // Executors untuk background tasks
-    private val executor = Executors.newSingleThreadScheduledExecutor() // Untuk polling command & reset
-    private var answerExecutor: java.util.concurrent.ScheduledExecutorService? = null
-    private var iceExecutor: java.util.concurrent.ScheduledExecutorService? = null
-    private var remoteCmdExecutor: java.util.concurrent.ScheduledExecutorService? = null
-
-    // WebRTC Components
+    private val executor = Executors.newSingleThreadScheduledExecutor()
     private var peerConnectionFactory: PeerConnectionFactory? = null
     private var videoCapturer: VideoCapturer? = null
     private var videoSource: VideoSource? = null
@@ -61,10 +50,11 @@ class WebRTCClient(
     private var peerConnection: PeerConnection? = null
     private var videoSender: RtpSender? = null
 
-    // State & MediaProjection
     private var currentMode: ShareMode = ShareMode.SCREEN
     private var isSwitching = false
-    private var mediaProjection: MediaProjection? = null
+    private var answerExecutor: java.util.concurrent.ScheduledExecutorService? = null
+    private var iceExecutor: java.util.concurrent.ScheduledExecutorService? = null
+    private var remoteCmdExecutor: java.util.concurrent.ScheduledExecutorService? = null
     private var commandHandler: CommandHandler? = null
 
     private fun showToast(msg: String) {
@@ -73,20 +63,13 @@ class WebRTCClient(
         }
     }
 
-    // ==================== START STREAMING ====================
     fun startStreaming(intent: Intent) {
         this.screenCaptureIntent = intent
         
-        // Inisialisasi MediaProjection untuk keperluan Screenshot (Remote Admin)
-        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = mpm.getMediaProjection(Activity.RESULT_OK, intent)
-        
-        // Inisialisasi Command Handler
-        if (mediaProjection != null) {
-            commandHandler = CommandHandler(context, deviceId, mediaProjection!!)
-        } else {
-            Log.e(TAG, "MediaProjection null, fitur screenshot tidak akan berfungsi")
-        }
+        // ✅ KITA TIDAK LAGI MEMBUAT MEDIAPROJECTION MANUAL DI SINI
+        // Agar tidak bentrok dengan ScreenCapturerAndroid
+        // (Fitur screenshot sementara dinonaktifkan agar video stabil)
+        commandHandler = CommandHandler(context, deviceId, null)
 
         Handler(Looper.getMainLooper()).post {
             try {
@@ -102,30 +85,18 @@ class WebRTCClient(
 
                 startCapturerForMode(ShareMode.SCREEN)
                 createNewConnection(withDelay = false)
-                
-                // Mulai semua polling
                 startResetPolling()
                 startCommandPolling()
                 startRemoteCommandPolling()
-                
                 updateDeviceSource(ShareMode.SCREEN)
             } catch (e: Exception) {
-                Log.e(TAG, "FATAL ERROR SAAT START STREAMING", e)
+                Log.e(TAG, "FATAL ERROR", e)
             }
         }
     }
 
-    // ==================== UPDATE SCREEN INTENT (Dari Activity Transparan) ====================
     fun updateScreenIntent(newIntent: Intent) {
         this.screenCaptureIntent = newIntent
-        
-        // Perbarui MediaProjection
-        val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = mpm.getMediaProjection(Activity.RESULT_OK, newIntent)
-        if (mediaProjection != null) {
-            commandHandler = CommandHandler(context, deviceId, mediaProjection!!)
-        }
-
         Handler(Looper.getMainLooper()).post {
             try {
                 videoCapturer?.stopCapture()
@@ -145,12 +116,8 @@ class WebRTCClient(
         }
     }
 
-    // ==================== CAPTURER FACTORY ====================
     private fun startCapturerForMode(mode: ShareMode) {
-        if (mode != ShareMode.SCREEN && ContextCompat.checkSelfPermission(
-                context, Manifest.permission.CAMERA
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (mode != ShareMode.SCREEN && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             throw IllegalStateException("Izin kamera belum diberikan")
         }
 
@@ -163,29 +130,22 @@ class WebRTCClient(
             videoCapturer = when (mode) {
                 ShareMode.SCREEN -> {
                     val intent = screenCaptureIntent ?: throw IllegalStateException("Intent screen null")
-                    ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {
-                        override fun onStop() {
-                            Log.d(TAG, "MediaProjection dihentikan oleh sistem")
-                        }
-                    })
+                    ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {})
                 }
                 ShareMode.CAMERA_FRONT -> {
                     val enum = Camera2Enumerator(context)
-                    val name = enum.deviceNames.firstOrNull { enum.isFrontFacing(it) }
-                        ?: throw IllegalStateException("Tidak ada kamera depan")
+                    val name = enum.deviceNames.firstOrNull { enum.isFrontFacing(it) } ?: throw IllegalStateException("Tidak ada kamera depan")
                     Camera2Capturer(context, name, null)
                 }
                 ShareMode.CAMERA_BACK -> {
                     val enum = Camera2Enumerator(context)
-                    val name = enum.deviceNames.firstOrNull { enum.isBackFacing(it) }
-                        ?: throw IllegalStateException("Tidak ada kamera belakang")
+                    val name = enum.deviceNames.firstOrNull { enum.isBackFacing(it) } ?: throw IllegalStateException("Tidak ada kamera belakang")
                     Camera2Capturer(context, name, null)
                 }
             }
 
             videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
 
-            // Resolusi HD (1080p / 4Mbps)
             when (mode) {
                 ShareMode.SCREEN -> {
                     val dm = context.resources.displayMetrics
@@ -193,13 +153,9 @@ class WebRTCClient(
                     val finalScale = if (scale < 1f) scale else 1f
                     val w = ((dm.widthPixels * finalScale).toInt() / 2) * 2
                     val h = ((dm.heightPixels * finalScale).toInt() / 2) * 2
-                    Log.d(TAG, "Screen Resolution: ${w}x${h} @ 30fps")
                     videoCapturer?.startCapture(w, h, 30)
                 }
-                else -> {
-                    Log.d(TAG, "Camera Resolution: 1280x720 @ 30fps")
-                    videoCapturer?.startCapture(1280, 720, 30)
-                }
+                else -> videoCapturer?.startCapture(1280, 720, 30)
             }
             currentMode = mode
         } catch (e: Exception) {
@@ -211,7 +167,6 @@ class WebRTCClient(
         }
     }
 
-    // ==================== SWITCH SOURCE ====================
     private fun switchSource(mode: ShareMode) {
         if (mode == currentMode || isSwitching) return
         isSwitching = true
@@ -226,7 +181,6 @@ class WebRTCClient(
                 videoSource?.dispose()
                 videoSource = null
 
-                // Delay 600ms agar hardware benar-benar release sebelum inisialisasi baru
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         startCapturerForMode(mode)
@@ -234,22 +188,18 @@ class WebRTCClient(
                         updateDeviceSource(mode)
                         showToast("Beralih ke ${labelFor(mode)}")
                     } catch (e: Exception) {
-                        Log.e(TAG, "Gagal switch, fallback ke layar", e)
-                        showToast("Kamera gagal, kembali ke Layar")
+                        Log.e(TAG, "Gagal switch", e)
                         try {
                             currentMode = ShareMode.SCREEN
                             startCapturerForMode(ShareMode.SCREEN)
                             createNewConnection(withDelay = false)
                             updateDeviceSource(ShareMode.SCREEN)
-                        } catch (e2: Exception) {
-                            Log.e(TAG, "Fallback gagal", e2)
-                        }
+                        } catch (e2: Exception) {}
                     } finally {
                         isSwitching = false
                     }
                 }, 600)
             } catch (e: Exception) {
-                showToast("Gagal switch: ${e.message}")
                 isSwitching = false
             }
         }
@@ -261,11 +211,9 @@ class WebRTCClient(
         ShareMode.CAMERA_BACK -> "Kamera Belakang"
     }
 
-    // ==================== REMOTE COMMAND POLLING ====================
     private fun startRemoteCommandPolling() {
         if (remoteCmdExecutor != null && !remoteCmdExecutor!!.isShutdown) return
         remoteCmdExecutor = Executors.newSingleThreadScheduledExecutor()
-        
         remoteCmdExecutor!!.scheduleWithFixedDelay({
             val req = Request.Builder().url("$API_BASE/api/signaling/remote/$deviceId").build()
             client.newCall(req).enqueue(object : Callback {
@@ -299,7 +247,6 @@ class WebRTCClient(
                     try {
                         val cmdStr = JSONObject(body).optString("command", "")
                         if (cmdStr.isEmpty() || cmdStr == "null") return
-
                         if (cmdStr == "screen") {
                             val intent = Intent(context, ScreenPermissionActivity::class.java).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -316,10 +263,7 @@ class WebRTCClient(
     }
 
     private fun updateDeviceSource(mode: ShareMode) {
-        val json = JSONObject().apply {
-            put("device_id", deviceId)
-            put("source", mode.wireName)
-        }
+        val json = JSONObject().apply { put("device_id", deviceId); put("source", mode.wireName) }
         val body = json.toString().toRequestBody("application/json".toMediaType())
         client.newCall(Request.Builder().url("$API_BASE/api/devices/source").post(body).build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
@@ -327,15 +271,12 @@ class WebRTCClient(
         })
     }
 
-    // ==================== WEBRTC CONNECTION ====================
     private fun createNewConnection(withDelay: Boolean = false) {
         answerExecutor?.shutdownNow(); answerExecutor = null
         iceExecutor?.shutdownNow(); iceExecutor = null
         videoSender = null
-
         peerConnection?.close()
         peerConnection = null
-
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
 
@@ -343,20 +284,11 @@ class WebRTCClient(
 
         Handler(Looper.getMainLooper()).postDelayed({
             if (peerConnectionFactory == null) return@postDelayed
-
             val iceServers = listOf(
                 PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80")
-                    .setUsername("49e044d156579e73db8bc010")
-                    .setPassword("n6/eFZoSEq6DWzEV")
-                    .createIceServer(),
-                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:443")
-                    .setUsername("49e044d156579e73db8bc010")
-                    .setPassword("n6/eFZoSEq6DWzEV")
-                    .createIceServer()
+                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80").setUsername("49e044d156579e73db8bc010").setPassword("n6/eFZoSEq6DWzEV").createIceServer()
             )
-
             val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 iceCandidatePoolSize = 10
@@ -365,14 +297,11 @@ class WebRTCClient(
                 rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
                 enableCpuOveruseDetection = true
             }
-
             peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
                 override fun onIceCandidate(c: IceCandidate?) { c?.let { sendIceCandidate(it) } }
                 override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
                 override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
-                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {
-                    Log.d(TAG, "ICE State: $s")
-                }
+                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
                 override fun onIceConnectionReceivingChange(r: Boolean) {}
                 override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
                 override fun onAddStream(s: MediaStream?) {}
@@ -381,29 +310,21 @@ class WebRTCClient(
                 override fun onRenegotiationNeeded() {}
                 override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {}
             })
-
             if (videoSource != null) {
-                peerConnectionFactory?.createVideoTrack("video0", videoSource)?.let {
-                    videoSender = peerConnection?.addTrack(it, listOf("stream0"))
-                }
+                peerConnectionFactory?.createVideoTrack("video0", videoSource)?.let { videoSender = peerConnection?.addTrack(it, listOf("stream0")) }
             }
             createOffer()
         }, delayMs)
     }
 
     private fun createOffer() {
-        val constraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
-        }
+        val constraints = MediaConstraints().apply { mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false")) }
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription?) {
                 sdp?.let {
                     peerConnection?.setLocalDescription(object : SdpObserver {
                         override fun onCreateSuccess(p0: SessionDescription?) {}
-                        override fun onSetSuccess() {
-                            applyBitrate()
-                            sendSdpOffer(it.description)
-                        }
+                        override fun onSetSuccess() { applyBitrate(); sendSdpOffer(it.description) }
                         override fun onCreateFailure(p0: String?) {}
                         override fun onSetFailure(e: String?) {}
                     }, it)
@@ -447,10 +368,7 @@ class WebRTCClient(
         client.newCall(Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
             override fun onResponse(call: Call, response: Response) {
-                if (response.isSuccessful) {
-                    startPollingAnswer()
-                    startPollingIce()
-                }
+                if (response.isSuccessful) { startPollingAnswer(); startPollingIce() }
             }
         })
     }
@@ -458,11 +376,7 @@ class WebRTCClient(
     private fun sendIceCandidate(candidate: IceCandidate) {
         val json = JSONObject().apply {
             put("device_id", deviceId); put("role", "child")
-            put("candidate", JSONObject().apply {
-                put("candidate", candidate.sdp)
-                put("sdpMid", candidate.sdpMid)
-                put("sdpMLineIndex", candidate.sdpMLineIndex)
-            })
+            put("candidate", JSONObject().apply { put("candidate", candidate.sdp); put("sdpMid", candidate.sdpMid); put("sdpMLineIndex", candidate.sdpMLineIndex) })
         }
         val body = json.toString().toRequestBody("application/json".toMediaType())
         client.newCall(Request.Builder().url("$API_BASE/api/signaling/ice").post(body).build()).enqueue(object : Callback {
@@ -475,10 +389,7 @@ class WebRTCClient(
         if (answerExecutor != null && !answerExecutor!!.isShutdown) return
         answerExecutor = Executors.newSingleThreadScheduledExecutor()
         answerExecutor!!.scheduleWithFixedDelay({
-            if (peerConnection?.remoteDescription != null) {
-                answerExecutor?.shutdown()
-                return@scheduleWithFixedDelay
-            }
+            if (peerConnection?.remoteDescription != null) { answerExecutor?.shutdown(); return@scheduleWithFixedDelay }
             client.newCall(Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId&timeout=8").build()).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
@@ -490,7 +401,7 @@ class WebRTCClient(
                             peerConnection?.setRemoteDescription(object : SdpObserver {
                                 override fun onCreateSuccess(p0: SessionDescription?) {}
                                 override fun onCreateFailure(p0: String?) {}
-                                override fun onSetSuccess() { Log.d(TAG, "Remote answer set OK") }
+                                override fun onSetSuccess() {}
                                 override fun onSetFailure(e: String?) {}
                             }, answer)
                         }
@@ -523,22 +434,16 @@ class WebRTCClient(
         }, 0, 200, TimeUnit.MILLISECONDS)
     }
 
-    // ==================== CLEANUP ====================
     fun close() {
         Handler(Looper.getMainLooper()).post {
             try {
                 videoCapturer?.stopCapture()
                 videoCapturer?.dispose()
-                videoCapturer = null
                 videoSource?.dispose()
-                videoSource = null
                 surfaceTextureHelper?.dispose()
-                surfaceTextureHelper = null
                 peerConnection?.close()
-                peerConnection = null
                 peerConnectionFactory?.dispose()
                 eglBase?.release()
-                mediaProjection?.stop()
             } catch (e: Exception) {}
         }
         executor.shutdown()

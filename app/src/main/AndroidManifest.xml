@@ -18,7 +18,9 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     
     <!-- Izin Membuka App dari Latar Belakang -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />   
+    <!-- TAMBAHKAN BARIS INI UNTUK ANDROID 11+ -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Izin File Manager -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />

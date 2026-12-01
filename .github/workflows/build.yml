@@ -22,11 +22,15 @@ jobs:
     # Setup Android SDK TANPA auto-accept license (mekanisme auto-accept
     # di setup-android v3 gagal dengan sdkmanager 20.0 dan memunculkan
     # prompt interaktif "Accept? (y/N):" yang menggantung job).
+    #
+    # `packages: ''` WAJIB ditambahkan karena default v3 adalah
+    # "tools platform-tools", dan paket `tools` sudah dihapus Google.
     - name: Setup Android SDK
       uses: android-actions/setup-android@v3
       with:
         accept-android-sdk-licenses: false
         log-accepted-android-sdk-licenses: false
+        packages: ''   # <-- PERBAIKAN: jangan instal 'tools' yang sudah tidak ada
 
     # Terima semua lisensi Android SDK secara non-interaktif.
     # `yes` mengirim "y" berulang kali; `|| true` mencegah job gagal

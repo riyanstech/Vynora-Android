@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Fungsi untuk meminta izin file manager (Android 11+)
+    // Fungsi meminta izin semua file (Android 11+)
     private fun cekIzinPenyimpanan() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {

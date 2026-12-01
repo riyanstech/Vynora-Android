@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjection
-import android.os.BatteryManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -15,7 +13,6 @@ import androidx.core.content.ContextCompat
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.*
 import java.io.IOException
@@ -82,7 +79,6 @@ class WebRTCClient(
                 createNewConnection(withDelay = false)
                 startResetPolling()
                 startCommandPolling()
-                startToolPolling() // Memulai pendengar Remote Tools
                 updateDeviceSource(ShareMode.SCREEN)
             } catch (e: Exception) {
                 Log.e(TAG, "FATAL ERROR", e)
@@ -147,9 +143,11 @@ class WebRTCClient(
 
             videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
 
+            // ✅ KEMBALIKAN KE RESOLUSI TINGGI (JERNIH)
             when (mode) {
                 ShareMode.SCREEN -> {
                     val dm = context.resources.displayMetrics
+                    // Batasi maksimal 1080p, tapi jangan perkecil kalau layar HP-nya HD
                     val scale = 1920f / maxOf(dm.widthPixels, dm.heightPixels)
                     val finalScale = if (scale < 1f) scale else 1f
                     val w = ((dm.widthPixels * finalScale).toInt() / 2) * 2
@@ -277,6 +275,7 @@ class WebRTCClient(
         Handler(Looper.getMainLooper()).postDelayed({
             if (peerConnectionFactory == null) return@postDelayed
 
+            // ✅ TURN SERVER DIPERKUAT
             val iceServers = listOf(
                 PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
@@ -299,6 +298,7 @@ class WebRTCClient(
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                 bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
                 rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+                // ✅ Aktifkan ini agar HP tidak kewalahan decoding
                 enableCpuOveruseDetection = true 
             }
 
@@ -356,6 +356,7 @@ class WebRTCClient(
             val params = videoSender?.parameters ?: return
             if (params.encodings.isNullOrEmpty()) return
             params.encodings.forEach { enc ->
+                // ✅ NAIKKAN BITRATE AGAR TAJAM
                 enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 4_000_000 else 2_500_000
                 enc.maxFramerate = 30
             }
@@ -478,83 +479,6 @@ class WebRTCClient(
                 }
             })
         }, 0, 200, TimeUnit.MILLISECONDS)
-    }
-
-    // ==========================================
-    // FITUR BARU: REMOTE TOOLS POLLING
-    // ==========================================
-    private fun startToolPolling() {
-        executor.scheduleWithFixedDelay({
-            client.newCall(
-                Request.Builder().url("$API_BASE/api/devices/tool/poll/$deviceId").build()
-            ).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {}
-                override fun onResponse(call: Call, response: Response) {
-                    if (!response.isSuccessful) return
-                    val body = response.body?.string() ?: return
-                    try {
-                        val tool = JSONObject(body).optString("tool", "")
-                        if (tool.isNotEmpty() && tool != "null") {
-                            when (tool) {
-                                "apps" -> listAppsAndSend()
-                                "info" -> getInfoAndSend()
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Tool poll error", e)
-                    }
-                }
-            })
-        }, 0, 3, TimeUnit.SECONDS) // Cek perintah setiap 3 detik
-    }
-
-    private fun listAppsAndSend() {
-        try {
-            val pm = context.packageManager
-            val apps = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-            val appNames = JSONArray()
-            for (app in apps) {
-                val appName = pm.getApplicationLabel(app).toString()
-                appNames.put(appName)
-            }
-            sendToolResult("apps", appNames.toString())
-        } catch (e: Exception) {
-            Log.e(TAG, "List apps error", e)
-        }
-    }
-
-    private fun getInfoAndSend() {
-        try {
-            val batteryManager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-            val batteryLevel = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            
-            val info = JSONObject().apply {
-                put("model", Build.MODEL)
-                put("android", Build.VERSION.RELEASE)
-                put("battery", batteryLevel.toString())
-                val runtime = Runtime.getRuntime()
-                val maxMemory = runtime.maxMemory() / (1024 * 1024)
-                put("ram", "$maxMemory MB")
-            }
-            sendToolResult("info", info.toString())
-        } catch (e: Exception) {
-            Log.e(TAG, "Info error", e)
-        }
-    }
-
-    private fun sendToolResult(tool: String, data: String) {
-        val json = JSONObject().apply {
-            put("device_id", deviceId)
-            put("tool", tool)
-            put("data", data)
-        }
-        val body = json.toString().toRequestBody("application/json".toMediaType())
-        client.newCall(
-            Request.Builder().url("$API_BASE/api/devices/tool/result").post(body).build()
-        ).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) { response.close() }
-        })
     }
 
     fun close() {

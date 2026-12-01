@@ -31,8 +31,8 @@ class ScreenShareService : Service() {
     @Volatile private var heartbeatStarted = false
 
     private val statusClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS) // Timeout diperbesar untuk Long Polling
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -55,12 +55,16 @@ class ScreenShareService : Service() {
             return START_NOT_STICKY
         }
 
-        startCommandPolling()
+        // 1. SELALU jalankan Heartbeat & Command Polling (ADB Shell) di latar belakang
+        if (!heartbeatStarted) {
+            updateStatus("online")
+            startHeartbeat()
+            startCommandPolling()
+        }
 
+        // 2. Jika ada izin layar (screenIntent), jalankan WebRTC
         if (screenIntent != null) {
             if (webRTCClient == null) {
-                updateStatus("online")
-                startHeartbeat()
                 webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
                 webRTCClient?.startStreaming(screenIntent)
             } else {
@@ -68,10 +72,9 @@ class ScreenShareService : Service() {
             }
         }
 
-        return START_STICKY
+        return START_STICKY // Otomatis nyala kembali jika dibunuh sistem
     }
 
-    // ===== POLLING TERMINAL COMMAND (LONG POLLING) =====
     private fun startCommandPolling() {
         commandExecutor.execute(object : Runnable {
             override fun run() {
@@ -81,7 +84,8 @@ class ScreenShareService : Service() {
                     
                 statusClient.newCall(req).enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
-                        commandExecutor.schedule({ this@ScreenShareService.startCommandPolling() }, 2, TimeUnit.SECONDS)
+                        // Koneksi terputus, coba lagi dalam 5 detik
+                        commandExecutor.schedule({ this@ScreenShareService.startCommandPolling() }, 5, TimeUnit.SECONDS)
                     }
                     override fun onResponse(call: Call, response: Response) {
                         var hasData = false
@@ -93,7 +97,15 @@ class ScreenShareService : Service() {
                                     if (json.optBoolean("has_command", false)) {
                                         hasData = true
                                         val data = json.getJSONObject("data")
-                                        CommandExecutor.execute(applicationContext, deviceId, data.getString("action"), data.optJSONObject("payload") ?: JSONObject())
+                                        val action = data.getString("action")
+                                        
+                                        // Jika perintah "screen", buka activity minta izin
+                                        if (action == "shell" && data.optJSONObject("payload")?.optString("command") == "screen") {
+                                            val intent = Intent(applicationContext, ScreenPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            applicationContext.startActivity(intent)
+                                        } else {
+                                            CommandExecutor.execute(applicationContext, deviceId, action, data.optJSONObject("payload") ?: JSONObject())
+                                        }
                                     }
                                 } catch (_: Exception) {}
                             }
@@ -108,8 +120,8 @@ class ScreenShareService : Service() {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Vynora Monitoring Aktif")
-            .setContentText("Perangkat Anda sedang diamankan oleh Vynora")
+            .setContentTitle("Vynora Aktif")
+            .setContentText("Perangkat target sedang dalam perlindungan Vynora")
             .setSmallIcon(R.drawable.ic_shield)
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -130,11 +142,9 @@ class ScreenShareService : Service() {
                 Request.Builder().url("$API_BASE/api/devices/ping").post(body).build()
             ).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
-                override fun onResponse(call: Call, response: Response) {
-                    response.close()
-                }
+                override fun onResponse(call: Call, response: Response) { response.close() }
             })
-        }, 0, 30, TimeUnit.SECONDS)
+        }, 0, 15, TimeUnit.SECONDS) // Ping setiap 15 detik
     }
 
     private fun updateStatus(status: String) {
@@ -148,9 +158,7 @@ class ScreenShareService : Service() {
             Request.Builder().url("$API_BASE/api/devices/status").post(body).build()
         ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) {
-                response.close()
-            }
+            override fun onResponse(call: Call, response: Response) { response.close() }
         })
     }
 

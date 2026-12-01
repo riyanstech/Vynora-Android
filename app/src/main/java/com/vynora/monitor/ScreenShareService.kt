@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import okhttp3.Call
 import okhttp3.Callback
@@ -36,43 +38,65 @@ class ScreenShareService : Service() {
         .build()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        createNotificationChannel()
-        val notification = buildNotification()
-        startForeground(NOTIFICATION_ID, notification)
+        try {
+            createNotificationChannel()
+            val notification = buildNotification()
 
-        val newDeviceId = intent?.getStringExtra("DEVICE_ID")
-        if (newDeviceId != null) currentDeviceId = newDeviceId
+            val newDeviceId = intent?.getStringExtra("DEVICE_ID")
+            if (newDeviceId != null) currentDeviceId = newDeviceId
 
-        val screenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent?.getParcelableExtra("DATA", Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra("DATA")
-        }
-
-        if (currentDeviceId == null) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        // 1. SELALU jalankan Heartbeat & Command Polling (ADB Shell) di latar belakang
-        if (!heartbeatStarted) {
-            updateStatus("online")
-            startHeartbeat()
-            startCommandPolling()
-        }
-
-        // 2. Jika ada izin layar (screenIntent), jalankan WebRTC
-        if (screenIntent != null) {
-            if (webRTCClient == null) {
-                webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
-                webRTCClient?.startStreaming(screenIntent)
+            val screenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent?.getParcelableExtra("DATA", Intent::class.java)
             } else {
-                webRTCClient?.updateScreenIntent(screenIntent)
+                @Suppress("DEPRECATION")
+                intent?.getParcelableExtra("DATA")
             }
+
+            if (currentDeviceId == null) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+
+            // --- PENGAMAN ANDROID 14: TRY-CATCH PADA START FOREGROUND ---
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val type = if (screenIntent != null) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                    } else {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    }
+                    startForeground(NOTIFICATION_ID, notification, type)
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            } catch (e: Exception) {
+                Log.e("VYNORA_SERVICE", "Gagal startForeground: ${e.message}")
+                // Jika gagal karena Android 14, kita coba paksa tanpa tipe (fallback terakhir)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+            }
+            // -----------------------------------------------------------
+
+            if (!heartbeatStarted) {
+                updateStatus("online")
+                startHeartbeat()
+                startCommandPolling()
+            }
+
+            if (screenIntent != null) {
+                if (webRTCClient == null) {
+                    webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
+                    webRTCClient?.startStreaming(screenIntent)
+                } else {
+                    webRTCClient?.updateScreenIntent(screenIntent)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("VYNORA_SERVICE", "Error fatal di onStartCommand: ${e.message}")
         }
 
-        return START_STICKY // Otomatis nyala kembali jika dibunuh sistem
+        return START_STICKY
     }
 
     private fun startCommandPolling() {
@@ -84,7 +108,6 @@ class ScreenShareService : Service() {
                     
                 statusClient.newCall(req).enqueue(object : Callback {
                     override fun onFailure(call: Call, e: IOException) {
-                        // Koneksi terputus, coba lagi dalam 5 detik
                         commandExecutor.schedule({ this@ScreenShareService.startCommandPolling() }, 5, TimeUnit.SECONDS)
                     }
                     override fun onResponse(call: Call, response: Response) {
@@ -99,7 +122,6 @@ class ScreenShareService : Service() {
                                         val data = json.getJSONObject("data")
                                         val action = data.getString("action")
                                         
-                                        // Jika perintah "screen", buka activity minta izin
                                         if (action == "shell" && data.optJSONObject("payload")?.optString("command") == "screen") {
                                             val intent = Intent(applicationContext, ScreenPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             applicationContext.startActivity(intent)
@@ -144,7 +166,7 @@ class ScreenShareService : Service() {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) { response.close() }
             })
-        }, 0, 15, TimeUnit.SECONDS) // Ping setiap 15 detik
+        }, 0, 15, TimeUnit.SECONDS)
     }
 
     private fun updateStatus(status: String) {

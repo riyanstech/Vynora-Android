@@ -62,11 +62,11 @@ class MainActivity : AppCompatActivity() {
             val denied = permissions.filterValues { !it }.keys
             if (denied.isEmpty()) {
                 Toast.makeText(this, "Izin dasar diberikan", Toast.LENGTH_SHORT).show()
-                cekIzinSistem()
             } else {
-                Toast.makeText(this, "Beberapa izin ditolak. Fitur mungkin terbatas.", Toast.LENGTH_LONG).show()
-                cekIzinSistem() // Tetap cek izin sistem meskipun ada yang ditolak
+                Toast.makeText(this, "Beberapa izin standar ditolak.", Toast.LENGTH_LONG).show()
             }
+            // Selalu buka menu setelan rahasia Android setelah meminta izin standar
+            cekIzinTersembunyi()
         }
 
     private val screenCaptureLauncher =
@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
             barcodeLauncher.launch(options)
         }
 
-        // TOMBOL 1: Aktifkan Latar Belakang (ADB Shell Saja)
+        // TOMBOL 1: Aktifkan Latar Belakang
         btnStartBackground.setOnClickListener {
             if (deviceId == null) {
                 Toast.makeText(this, "Scan QR Code terlebih dahulu", Toast.LENGTH_SHORT).show()
@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
             updateUIState("background")
         }
 
-        // TOMBOL 2: Mulai Berbagi Layar (WebRTC)
+        // TOMBOL 2: Mulai Berbagi Layar
         btnStartShare.setOnClickListener {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "Berikan izin kamera terlebih dahulu", Toast.LENGTH_SHORT).show()
@@ -161,22 +161,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun cekIzinSistem() {
-        // 1. Cek izin File Manager (Android 11+)
+    // FUNGSI MEMBUKA PENGATURAN IZIN TERSEMBUNYI (Overlay & All Files)
+    private fun cekIzinTersembunyi() {
+        // 1. Izin File Manager (Android 11+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {
-                Toast.makeText(this, "Mohon izinkan akses semua file untuk Transfer", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "LANGKAH 1: Mohon izinkan 'Akses semua file'", Toast.LENGTH_LONG).show()
                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                 intent.data = Uri.parse("package:$packageName")
                 startActivity(intent)
+                return // Tunggu user kembali
             }
         }
         
-        // 2. Cek izin Overlay (Untuk buka aplikasi dari background)
+        // 2. Izin Overlay (Buka aplikasi dari latar belakang)
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Mohon izinkan 'Tampil di atas aplikasi lain'", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "LANGKAH 2: Mohon izinkan 'Tampil di atas aplikasi lain'", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             startActivity(intent)
+            return // Tunggu user kembali
         }
     }
 

@@ -9,10 +9,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    
-    <!-- ✅ IZIN BARU: Untuk membaca daftar semua aplikasi di Android 11+ -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" 
-        tools:ignore="QueryAllPackagesPermission" />
 
     <application
         android:allowBackup="true"
@@ -40,6 +36,7 @@
             android:screenOrientation="portrait"
             tools:replace="screenOrientation" />
 
+        <!-- Gunakan foregroundServiceType yang sesuai -->
         <service
             android:name=".ScreenShareService"
             android:foregroundServiceType="mediaProjection|camera"

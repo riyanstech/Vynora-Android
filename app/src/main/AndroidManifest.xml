@@ -8,9 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Tambahkan izin dataSync untuk mode latar belakang -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- IZIN BARU UNTUK AUTO-RESTART -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -53,12 +54,12 @@
             android:screenOrientation="portrait"
             tools:replace="screenOrientation" />
 
+        <!-- TAMBAHKAN dataSync DI SINI -->
         <service
             android:name=".ScreenShareService"
-            android:foregroundServiceType="mediaProjection|camera"
+            android:foregroundServiceType="mediaProjection|camera|dataSync"
             android:exported="false" />
 
-        <!-- DAFTARKAN BOOT RECEIVER -->
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

@@ -4,6 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.graphics.YuvImage
 import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +20,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.webrtc.*
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -57,6 +63,10 @@ class WebRTCClient(
     private var remoteCmdExecutor: java.util.concurrent.ScheduledExecutorService? = null
     private var commandHandler: CommandHandler? = null
 
+    // ✅ FITUR SCREENSHOT TANPA MENGGANGGU VIDEO
+    private var isScreenshotRequested = false
+    private var screenshotSink: VideoSink? = null
+
     private fun showToast(msg: String) {
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -66,10 +76,10 @@ class WebRTCClient(
     fun startStreaming(intent: Intent) {
         this.screenCaptureIntent = intent
         
-        // ✅ KITA TIDAK LAGI MEMBUAT MEDIAPROJECTION MANUAL DI SINI
-        // Agar tidak bentrok dengan ScreenCapturerAndroid
-        // (Fitur screenshot sementara dinonaktifkan agar video stabil)
-        commandHandler = CommandHandler(context, deviceId, null)
+        // Inisialisasi CommandHandler dengan Callback screenshot
+        commandHandler = CommandHandler(context, deviceId) {
+            isScreenshotRequested = true // Set flag, nanti VideoSink yang menangkap
+        }
 
         Handler(Looper.getMainLooper()).post {
             try {
@@ -84,7 +94,9 @@ class WebRTCClient(
                     .createPeerConnectionFactory()
 
                 startCapturerForMode(ShareMode.SCREEN)
+                setupScreenshotSink() // Daftarkan VideoSink
                 createNewConnection(withDelay = false)
+                
                 startResetPolling()
                 startCommandPolling()
                 startRemoteCommandPolling()
@@ -93,6 +105,83 @@ class WebRTCClient(
                 Log.e(TAG, "FATAL ERROR", e)
             }
         }
+    }
+
+    // ✅ SETUP VIDEO SINK UNTUK SCREENSHOT
+    private fun setupScreenshotSink() {
+        screenshotSink = object : VideoSink {
+            override fun onFrame(frame: VideoFrame) {
+                if (isScreenshotRequested) {
+                    isScreenshotRequested = false // Reset flag
+                    Log.d(TAG, "Frame ditangkap untuk Screenshot!")
+                    
+                    // Konversi Frame YUV ke Bitmap dan kirim ke server di background thread
+                    executor.execute {
+                        try {
+                            val i420Buffer = frame.buffer.toI420()
+                            val nv21 = yuvToNv21(i420Buffer)
+                            
+                            val yuvImage = YuvImage(nv21, ImageFormat.NV21, frame.buffer.width, frame.buffer.height, null)
+                            val out = ByteArrayOutputStream()
+                            yuvImage.compressToJpeg(Rect(0, 0, frame.buffer.width, frame.buffer.height), 80, out)
+                            val imageBytes = out.toByteArray()
+                            
+                            i420Buffer.release()
+                            uploadScreenshot(imageBytes)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Gagal memproses frame screenshot", e)
+                        }
+                    }
+                }
+                frame.release()
+            }
+        }
+        // Daftarkan sink ke source agar menerima frame
+        videoSource?.addSink(screenshotSink)
+    }
+
+    // Konversi YUV (I420) ke NV21 (Format standar Android untuk JPEG)
+    private fun yuvToNv21(i420: JavaI420Buffer): ByteArray {
+        val width = i420.width
+        val height = i420.height
+        val nv21 = ByteArray(width * height * 3 / 2)
+        
+        val yBuffer = i420.dataY
+        val uBuffer = i420.dataU
+        val vBuffer = i420.dataV
+        
+        // Copy Y
+        System.arraycopy(yBuffer, 0, nv21, 0, yBuffer.remaining())
+        
+        // Interleave V dan U untuk NV21
+        val chromaWidth = width / 2
+        val chromaHeight = height / 2
+        val vOffset = width * height
+        val uOffset = vOffset + (width * height) / 4
+        
+        for (i in 0 until chromaHeight) {
+            for (j in 0 until chromaWidth) {
+                nv21[vOffset + (i * chromaWidth * 2) + (j * 2)] = vBuffer.get(i * uBuffer.stride() + j)
+                nv21[vOffset + (i * chromaWidth * 2) + (j * 2) + 1] = uBuffer.get(i * uBuffer.stride() + j)
+            }
+        }
+        return nv21
+    }
+
+    private fun uploadScreenshot(bytes: ByteArray) {
+        val requestBody = bytes.toRequestBody("image/jpeg".toMediaType())
+        val request = Request.Builder()
+            .url("$API_BASE/api/devices/upload_screenshot/$deviceId")
+            .post(requestBody).build()
+            
+        client.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                Log.e(TAG, "Upload screenshot gagal: ${e.message}")
+            }
+            override fun onResponse(call: Call, response: Response) {
+                Log.d(TAG, "Screenshot berhasil diunggah: ${response.isSuccessful}")
+            }
+        })
     }
 
     fun updateScreenIntent(newIntent: Intent) {
@@ -107,6 +196,7 @@ class WebRTCClient(
 
                 currentMode = ShareMode.SCREEN
                 startCapturerForMode(ShareMode.SCREEN)
+                setupScreenshotSink() // Re-attach sink karena videoSource baru
                 createNewConnection(withDelay = true)
                 updateDeviceSource(ShareMode.SCREEN)
                 showToast("Beralih ke Layar")
@@ -117,7 +207,10 @@ class WebRTCClient(
     }
 
     private fun startCapturerForMode(mode: ShareMode) {
-        if (mode != ShareMode.SCREEN && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+        if (mode != ShareMode.SCREEN && ContextCompat.checkSelfPermission(
+                context, Manifest.permission.CAMERA
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
             throw IllegalStateException("Izin kamera belum diberikan")
         }
 
@@ -184,6 +277,7 @@ class WebRTCClient(
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         startCapturerForMode(mode)
+                        setupScreenshotSink() // Re-attach sink
                         createNewConnection(withDelay = false)
                         updateDeviceSource(mode)
                         showToast("Beralih ke ${labelFor(mode)}")
@@ -192,6 +286,7 @@ class WebRTCClient(
                         try {
                             currentMode = ShareMode.SCREEN
                             startCapturerForMode(ShareMode.SCREEN)
+                            setupScreenshotSink()
                             createNewConnection(withDelay = false)
                             updateDeviceSource(ShareMode.SCREEN)
                         } catch (e2: Exception) {}
@@ -437,6 +532,7 @@ class WebRTCClient(
     fun close() {
         Handler(Looper.getMainLooper()).post {
             try {
+                videoSource?.removeSink(screenshotSink) // Lepas sink
                 videoCapturer?.stopCapture()
                 videoCapturer?.dispose()
                 videoSource?.dispose()

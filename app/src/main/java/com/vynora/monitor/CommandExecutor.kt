@@ -29,7 +29,6 @@ object CommandExecutor {
         .build()
 
     fun execute(context: Context, deviceId: String, action: String, payload: JSONObject) {
-        // Jalankan di background thread agar UI/Service tidak macet
         Thread {
             val resultOutput = when (action) {
                 "shell" -> runShellCommand(payload.optString("command"))
@@ -43,9 +42,7 @@ object CommandExecutor {
     private fun runShellCommand(command: String): String {
         val output = StringBuilder()
         try {
-            // Menggunakan 'sh' karena Android tidak memiliki bash
             val process = Runtime.getRuntime().exec(arrayOf("sh", "-c", command))
-            
             val reader = BufferedReader(InputStreamReader(process.inputStream))
             val errorReader = BufferedReader(InputStreamReader(process.errorStream))
             
@@ -56,7 +53,6 @@ object CommandExecutor {
             while (errorReader.readLine().also { line = it } != null) {
                 output.append(line).append("\n")
             }
-            
             process.waitFor()
             return if (output.isEmpty()) "Perintah dieksekusi (tanpa output)." else output.toString()
         } catch (e: Exception) {
@@ -68,8 +64,6 @@ object CommandExecutor {
     private fun saveFile(filename: String, base64Data: String): String {
         return try {
             val decodedBytes = Base64.decode(base64Data, Base64.DEFAULT)
-            
-            // Simpan ke folder Download/Vynora
             val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val vynoraDir = File(downloadsDir, "Vynora")
             if (!vynoraDir.exists()) vynoraDir.mkdirs()

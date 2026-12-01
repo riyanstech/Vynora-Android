@@ -20,12 +20,21 @@ android {
             minifyEnabled false
         }
     }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
     kotlinOptions {
         jvmTarget = '1.8'
+    }
+
+    // WebRTC kadang bawa file META-INF yang bentrok dengan lib lain.
+    // Blok ini mencegah build gagal saat resource merger.
+    packaging {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES']
+        }
     }
 }
 
@@ -34,14 +43,18 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
 
-    // ✅ WebRTC — upgrade ke 1.1.0 (fix camera bug dari 1.0.0)
+    // WebRTC (stream-webrtc-android 1.1.0 — sudah fix camera bug)
     implementation 'io.getstream:stream-webrtc-android:1.1.0'
 
-    // Scanner QR dan API
+    // Scanner QR
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+
+    // HTTP client (dipakai di MainActivity, ScreenShareService, WebRTCClient)
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 
-    // JSON Parser & Background Service
-    implementation 'com.google.code.gson:gson:2.10.1'
-    implementation 'androidx.lifecycle:lifecycle-service:2.7.0'
+    // JSON parsing memakai org.json bawaan Android — Gson TIDAK diperlukan
+    // (sebelumnya ada 'com.google.code.gson:gson:2.10.1' — dihapus karena unused)
+
+    // lifecycle-service TIDAK diperlukan karena ScreenShareService extends Service
+    // (sebelumnya ada 'androidx.lifecycle:lifecycle-service:2.7.0' — dihapus)
 }

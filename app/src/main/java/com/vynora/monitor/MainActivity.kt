@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity() {
             val denied = permissions.filterValues { !it }.keys
             if (denied.isEmpty()) {
                 Toast.makeText(this, "Izin dasar diberikan", Toast.LENGTH_SHORT).show()
-                cekIzinPenyimpanan()
+                cekIzinSistem()
             } else {
                 Toast.makeText(this, "Beberapa izin ditolak. Fitur mungkin terbatas.", Toast.LENGTH_LONG).show()
             }
@@ -142,15 +142,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Fungsi meminta izin semua file (Android 11+)
-    private fun cekIzinPenyimpanan() {
+    private fun cekIzinSistem() {
+        // 1. Cek izin File Manager (Android 11+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {
-                Toast.makeText(this, "Mohon izinkan akses semua file untuk fitur Transfer", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Mohon izinkan akses semua file untuk Transfer", Toast.LENGTH_LONG).show()
                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                 intent.data = Uri.parse("package:$packageName")
                 startActivity(intent)
             }
+        }
+        
+        // 2. Cek izin Overlay (Untuk buka aplikasi dari background)
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Mohon izinkan 'Tampil di atas aplikasi lain'", Toast.LENGTH_LONG).show()
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            startActivity(intent)
         }
     }
 

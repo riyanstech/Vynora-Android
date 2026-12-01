@@ -38,11 +38,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val requestPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-        val allGranted = permissions.entries.all { it.value }
-        if (allGranted) {
-            Toast.makeText(this, "Semua izin berhasil diberikan", Toast.LENGTH_SHORT).show()
+        if (permissions.entries.all { it.value }) {
+            Toast.makeText(this, "Izin berhasil diberikan", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(this, "Beberapa izin ditolak, beberapa fitur mungkin tidak berfungsi", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Izin wajib diberikan agar aplikasi berjalan", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -78,22 +77,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
-            // ✅ TAMBAHKAN IZIN FILE DI SINI
             val permissions = mutableListOf(
                 Manifest.permission.CAMERA, 
                 Manifest.permission.RECORD_AUDIO
             )
-            
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-                permissions.add(Manifest.permission.READ_MEDIA_IMAGES)
-                permissions.add(Manifest.permission.READ_MEDIA_VIDEO)
-                permissions.add(Manifest.permission.READ_MEDIA_AUDIO)
-            } else {
-                permissions.add(Manifest.permission.READ_EXTERNAL_STORAGE)
-                permissions.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
-            
             requestPermissionLauncher.launch(permissions.toTypedArray())
         }
 
@@ -128,7 +118,7 @@ class MainActivity : AppCompatActivity() {
                 "paired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
                     tvStatusTitle.text = "Siap Berbagi"
-                    tvStatusDesc.text = "Tekan tombol di bawah untuk mulai berbagi layar"
+                    tvStatusDesc.text = "Tekan tombol di bawah untuk mulai berbagi"
                     btnStartShare.isEnabled = true
                     btnStartShare.text = "Mulai Berbagi Layar"
                 }
@@ -170,6 +160,7 @@ class MainActivity : AppCompatActivity() {
                     if (response.isSuccessful && response.body != null) {
                         deviceId = JSONObject(response.body!!.string()).getString("device_id")
                         
+                        // Simpan ID agar tidak perlu scan ulang
                         getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
                             .edit().putString("device_id", deviceId).apply()
                         

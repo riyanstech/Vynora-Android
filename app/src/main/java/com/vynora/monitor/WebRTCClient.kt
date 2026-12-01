@@ -102,7 +102,7 @@ class WebRTCClient(
                 updateDeviceSource(ShareMode.SCREEN)
                 showToast("Beralih ke Layar")
             } catch (e: Exception) {
-                Log.e(TAG, "Gagal switch to screen", e)
+                Log.e(TAG, "Failed to switch to screen", e)
             }
         }
     }
@@ -123,33 +123,40 @@ class WebRTCClient(
         try {
             videoCapturer = when (mode) {
                 ShareMode.SCREEN -> {
-                    val intent = screenCaptureIntent ?: throw IllegalStateException("Intent screen null")
+                    val intent = screenCaptureIntent
+                        ?: throw IllegalStateException("Intent screen null")
                     ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {})
                 }
                 ShareMode.CAMERA_FRONT -> {
                     val enum = Camera2Enumerator(context)
-                    val name = enum.deviceNames.firstOrNull { enum.isFrontFacing(it) } ?: throw IllegalStateException("Tidak ada kamera depan")
+                    val name = enum.deviceNames.firstOrNull { enum.isFrontFacing(it) }
+                        ?: throw IllegalStateException("Tidak ada kamera depan")
                     Camera2Capturer(context, name, null)
                 }
                 ShareMode.CAMERA_BACK -> {
                     val enum = Camera2Enumerator(context)
-                    val name = enum.deviceNames.firstOrNull { enum.isBackFacing(it) } ?: throw IllegalStateException("Tidak ada kamera belakang")
+                    val name = enum.deviceNames.firstOrNull { enum.isBackFacing(it) }
+                        ?: throw IllegalStateException("Tidak ada kamera belakang")
                     Camera2Capturer(context, name, null)
                 }
             }
 
             videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
 
+            // ✅ KEMBALIKAN KE RESOLUSI TINGGI (JERNIH)
             when (mode) {
                 ShareMode.SCREEN -> {
                     val dm = context.resources.displayMetrics
+                    // Batasi maksimal 1080p, tapi jangan perkecil kalau layar HP-nya HD
                     val scale = 1920f / maxOf(dm.widthPixels, dm.heightPixels)
                     val finalScale = if (scale < 1f) scale else 1f
                     val w = ((dm.widthPixels * finalScale).toInt() / 2) * 2
                     val h = ((dm.heightPixels * finalScale).toInt() / 2) * 2
                     videoCapturer?.startCapture(w, h, 30)
                 }
-                else -> videoCapturer?.startCapture(1280, 720, 30)
+                else -> {
+                    videoCapturer?.startCapture(1280, 720, 30)
+                }
             }
             currentMode = mode
         } catch (e: Exception) {
@@ -182,18 +189,22 @@ class WebRTCClient(
                         updateDeviceSource(mode)
                         showToast("Beralih ke ${labelFor(mode)}")
                     } catch (e: Exception) {
-                        Log.e(TAG, "Gagal switch", e)
+                        Log.e(TAG, "Gagal switch, fallback ke layar", e)
+                        showToast("Kamera gagal, kembali ke Layar")
                         try {
                             currentMode = ShareMode.SCREEN
                             startCapturerForMode(ShareMode.SCREEN)
                             createNewConnection(withDelay = false)
                             updateDeviceSource(ShareMode.SCREEN)
-                        } catch (e2: Exception) {}
+                        } catch (e2: Exception) {
+                            Log.e(TAG, "Fallback gagal", e2)
+                        }
                     } finally {
                         isSwitching = false
                     }
                 }, 600)
             } catch (e: Exception) {
+                showToast("Gagal switch: ${e.message}")
                 isSwitching = false
             }
         }
@@ -207,7 +218,9 @@ class WebRTCClient(
 
     private fun startCommandPolling() {
         executor.scheduleWithFixedDelay({
-            val req = Request.Builder().url("$API_BASE/api/signaling/command/$deviceId").build()
+            val req = Request.Builder()
+                .url("$API_BASE/api/signaling/command/$deviceId")
+                .build()
             client.newCall(req).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
@@ -216,6 +229,7 @@ class WebRTCClient(
                     try {
                         val cmdStr = JSONObject(body).optString("command", "")
                         if (cmdStr.isEmpty() || cmdStr == "null") return
+
                         if (cmdStr == "screen") {
                             val intent = Intent(context, ScreenPermissionActivity::class.java).apply {
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -232,9 +246,14 @@ class WebRTCClient(
     }
 
     private fun updateDeviceSource(mode: ShareMode) {
-        val json = JSONObject().apply { put("device_id", deviceId); put("source", mode.wireName) }
+        val json = JSONObject().apply {
+            put("device_id", deviceId)
+            put("source", mode.wireName)
+        }
         val body = json.toString().toRequestBody("application/json".toMediaType())
-        client.newCall(Request.Builder().url("$API_BASE/api/devices/source").post(body).build()).enqueue(object : Callback {
+        client.newCall(
+            Request.Builder().url("$API_BASE/api/devices/source").post(body).build()
+        ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
             override fun onResponse(call: Call, response: Response) { response.close() }
         })
@@ -244,8 +263,10 @@ class WebRTCClient(
         answerExecutor?.shutdownNow(); answerExecutor = null
         iceExecutor?.shutdownNow(); iceExecutor = null
         videoSender = null
+
         peerConnection?.close()
         peerConnection = null
+
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
 
@@ -253,24 +274,41 @@ class WebRTCClient(
 
         Handler(Looper.getMainLooper()).postDelayed({
             if (peerConnectionFactory == null) return@postDelayed
+
+            // ✅ TURN SERVER DIPERKUAT
             val iceServers = listOf(
                 PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
-                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80").setUsername("49e044d156579e73db8bc010").setPassword("n6/eFZoSEq6DWzEV").createIceServer()
+                PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun4.l.google.com:19302").createIceServer(),
+                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:80")
+                    .setUsername("49e044d156579e73db8bc010")
+                    .setPassword("n6/eFZoSEq6DWzEV")
+                    .createIceServer(),
+                PeerConnection.IceServer.builder("turn:global.relay.metered.ca:443")
+                    .setUsername("49e044d156579e73db8bc010")
+                    .setPassword("n6/eFZoSEq6DWzEV")
+                    .createIceServer()
             )
+
             val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                 iceCandidatePoolSize = 10
                 continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                 bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
                 rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-                enableCpuOveruseDetection = true
+                // ✅ Aktifkan ini agar HP tidak kewalahan decoding
+                enableCpuOveruseDetection = true 
             }
+
             peerConnection = peerConnectionFactory?.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
                 override fun onIceCandidate(c: IceCandidate?) { c?.let { sendIceCandidate(it) } }
                 override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
                 override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
-                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
+                override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {
+                    Log.d(TAG, "ICE State: $s")
+                }
                 override fun onIceConnectionReceivingChange(r: Boolean) {}
                 override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
                 override fun onAddStream(s: MediaStream?) {}
@@ -279,7 +317,7 @@ class WebRTCClient(
                 override fun onRenegotiationNeeded() {}
                 override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {}
             })
-            
+
             if (videoSource != null) {
                 peerConnectionFactory?.createVideoTrack("video0", videoSource)?.let {
                     videoSender = peerConnection?.addTrack(it, listOf("stream0"))
@@ -290,13 +328,18 @@ class WebRTCClient(
     }
 
     private fun createOffer() {
-        val constraints = MediaConstraints().apply { mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false")) }
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
+        }
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription?) {
                 sdp?.let {
                     peerConnection?.setLocalDescription(object : SdpObserver {
                         override fun onCreateSuccess(p0: SessionDescription?) {}
-                        override fun onSetSuccess() { applyBitrate(); sendSdpOffer(it.description) }
+                        override fun onSetSuccess() {
+                            applyBitrate()
+                            sendSdpOffer(it.description)
+                        }
                         override fun onCreateFailure(p0: String?) {}
                         override fun onSetFailure(e: String?) {}
                     }, it)
@@ -313,6 +356,7 @@ class WebRTCClient(
             val params = videoSender?.parameters ?: return
             if (params.encodings.isNullOrEmpty()) return
             params.encodings.forEach { enc ->
+                // ✅ NAIKKAN BITRATE AGAR TAJAM
                 enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 4_000_000 else 2_500_000
                 enc.maxFramerate = 30
             }
@@ -323,11 +367,15 @@ class WebRTCClient(
 
     private fun startResetPolling() {
         executor.scheduleWithFixedDelay({
-            client.newCall(Request.Builder().url("$API_BASE/api/signaling/reset/$deviceId").build()).enqueue(object : Callback {
+            client.newCall(
+                Request.Builder().url("$API_BASE/api/signaling/reset/$deviceId").build()
+            ).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     if (response.isSuccessful && (response.body?.string()?.contains("true") == true)) {
-                        Handler(Looper.getMainLooper()).post { createNewConnection(withDelay = false) }
+                        Handler(Looper.getMainLooper()).post {
+                            createNewConnection(withDelay = false)
+                        }
                     }
                 }
             })
@@ -337,10 +385,15 @@ class WebRTCClient(
     private fun sendSdpOffer(sdp: String) {
         val json = JSONObject().apply { put("device_id", deviceId); put("sdp", sdp) }
         val body = json.toString().toRequestBody("application/json".toMediaType())
-        client.newCall(Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()).enqueue(object : Callback {
+        client.newCall(
+            Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()
+        ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
             override fun onResponse(call: Call, response: Response) {
-                if (response.isSuccessful) { startPollingAnswer(); startPollingIce() }
+                if (response.isSuccessful) {
+                    startPollingAnswer()
+                    startPollingIce()
+                }
             }
         })
     }
@@ -348,10 +401,16 @@ class WebRTCClient(
     private fun sendIceCandidate(candidate: IceCandidate) {
         val json = JSONObject().apply {
             put("device_id", deviceId); put("role", "child")
-            put("candidate", JSONObject().apply { put("candidate", candidate.sdp); put("sdpMid", candidate.sdpMid); put("sdpMLineIndex", candidate.sdpMLineIndex) })
+            put("candidate", JSONObject().apply {
+                put("candidate", candidate.sdp)
+                put("sdpMid", candidate.sdpMid)
+                put("sdpMLineIndex", candidate.sdpMLineIndex)
+            })
         }
         val body = json.toString().toRequestBody("application/json".toMediaType())
-        client.newCall(Request.Builder().url("$API_BASE/api/signaling/ice").post(body).build()).enqueue(object : Callback {
+        client.newCall(
+            Request.Builder().url("$API_BASE/api/signaling/ice").post(body).build()
+        ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
             override fun onResponse(call: Call, response: Response) { response.close() }
         })
@@ -361,14 +420,22 @@ class WebRTCClient(
         if (answerExecutor != null && !answerExecutor!!.isShutdown) return
         answerExecutor = Executors.newSingleThreadScheduledExecutor()
         answerExecutor!!.scheduleWithFixedDelay({
-            if (peerConnection?.remoteDescription != null) { answerExecutor?.shutdown(); return@scheduleWithFixedDelay }
-            client.newCall(Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId&timeout=8").build()).enqueue(object : Callback {
+            if (peerConnection?.remoteDescription != null) {
+                answerExecutor?.shutdown()
+                return@scheduleWithFixedDelay
+            }
+            client.newCall(
+                Request.Builder().url("$API_BASE/api/signaling/answer?device_id=$deviceId&timeout=8").build()
+            ).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     if (!response.isSuccessful) return
                     val bodyStr = response.body?.string() ?: return
                     try {
-                        val answer = SessionDescription(SessionDescription.Type.ANSWER, JSONObject(bodyStr).getString("sdp"))
+                        val answer = SessionDescription(
+                            SessionDescription.Type.ANSWER,
+                            JSONObject(bodyStr).getString("sdp")
+                        )
                         Handler(Looper.getMainLooper()).post {
                             peerConnection?.setRemoteDescription(object : SdpObserver {
                                 override fun onCreateSuccess(p0: SessionDescription?) {}
@@ -388,7 +455,9 @@ class WebRTCClient(
         if (iceExecutor != null && !iceExecutor!!.isShutdown) return
         iceExecutor = Executors.newSingleThreadScheduledExecutor()
         iceExecutor!!.scheduleWithFixedDelay({
-            client.newCall(Request.Builder().url("$API_BASE/api/signaling/ice/$deviceId?role=child&timeout=2").build()).enqueue(object : Callback {
+            client.newCall(
+                Request.Builder().url("$API_BASE/api/signaling/ice/$deviceId?role=child&timeout=2").build()
+            ).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
                 override fun onResponse(call: Call, response: Response) {
                     if (!response.isSuccessful) return
@@ -397,8 +466,14 @@ class WebRTCClient(
                         val candidates = JSONObject(bodyStr).getJSONArray("candidates")
                         for (i in 0 until candidates.length()) {
                             val c = candidates.getJSONObject(i)
-                            val ice = IceCandidate(c.getString("sdpMid"), c.getInt("sdpMLineIndex"), c.getString("candidate"))
-                            Handler(Looper.getMainLooper()).post { peerConnection?.addIceCandidate(ice) }
+                            val ice = IceCandidate(
+                                c.getString("sdpMid"),
+                                c.getInt("sdpMLineIndex"),
+                                c.getString("candidate")
+                            )
+                            Handler(Looper.getMainLooper()).post {
+                                peerConnection?.addIceCandidate(ice)
+                            }
                         }
                     } catch (e: Exception) {}
                 }
@@ -411,9 +486,13 @@ class WebRTCClient(
             try {
                 videoCapturer?.stopCapture()
                 videoCapturer?.dispose()
+                videoCapturer = null
                 videoSource?.dispose()
+                videoSource = null
                 surfaceTextureHelper?.dispose()
+                surfaceTextureHelper = null
                 peerConnection?.close()
+                peerConnection = null
                 peerConnectionFactory?.dispose()
                 eglBase?.release()
             } catch (e: Exception) {}

@@ -48,7 +48,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Sistem Pemantauan Perangkat"
+                        android:text="Sistem Pemantauan Target"
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp" />
                 </LinearLayout>
@@ -144,7 +144,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:layout_marginBottom="16dp"
-                        android:text="Aplikasi membutuhkan izin kamera, mikrofon, dan notifikasi untuk berjalan."
+                        android:text="Aplikasi membutuhkan izin kamera, mikrofon, file, dan notifikasi."
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
@@ -164,7 +164,7 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="24dp"
                 app:cardBackgroundColor="@color/surface_white"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="2dp">
@@ -188,7 +188,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:layout_marginBottom="16dp"
-                        android:text="Scan QR Code yang ditampilkan pada Bot Telegram orang tua Anda."
+                        android:text="Scan QR Code yang ditampilkan pada Bot Telegram orang tua."
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
@@ -206,22 +206,60 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- STEP 3: START SHARING -->
+            <!-- SECTION TITLE: MODE -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:text="Pilih Mode Pemantauan"
+                android:textColor="@color/text_main"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <!-- BUTTON: BACKGROUND MODE (ADB SHELL ONLY) -->
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_start_share"
+                android:id="@+id/btn_start_background"
                 android:layout_width="match_parent"
                 android:layout_height="64dp"
-                android:layout_marginTop="16dp"
                 android:enabled="false"
-                android:text="Mulai Berbagi Layar"
+                android:text="Aktifkan Latar Belakang"
                 android:textSize="16sp"
                 android:textStyle="bold"
-                app:backgroundTint="@color/primary"
+                app:backgroundTint="@color/status_green"
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_shield"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconTint="@color/text_white" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="24dp"
+                android:gravity="center"
+                android:text="Hanya untuk kontrol ADB Shell tanpa membagikan layar."
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <!-- BUTTON: SCREEN SHARE (WEBRTC) -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_start_share"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginBottom="32dp"
+                android:enabled="false"
+                android:text="Mulai Berbagi Layar"
+                android:textColor="@color/primary"
+                android:textSize="15sp"
+                android:textStyle="bold"
                 app:cornerRadius="12dp"
                 app:icon="@drawable/ic_play_circle"
                 app:iconGravity="textStart"
                 app:iconPadding="8dp"
-                app:iconTint="@color/text_white" />
+                app:iconTint="@color/primary"
+                app:strokeColor="@color/primary" />
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

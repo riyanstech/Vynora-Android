@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     branches: [ "main" ]
-  workflow_dispatch: 
+  workflow_dispatch:
 
 jobs:
   build:
@@ -19,17 +19,24 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
 
+    # Android SDK di ubuntu-latest sudah tersedia (ANDROID_HOME sudah di-set),
+    # tetapi setup eksplisit membuat workflow tahan terhadap perubahan runner.
+    - name: Setup Android SDK
+      uses: android-actions/setup-android@v3
+
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
       with:
-        gradle-version: 8.5  # Menentukan versi Gradle yang kompatibel dengan AGP 8.2.0
-        cache: gradle        # Mengaktifkan cache untuk mempercepat build berikutnya
+        gradle-version: 8.5
+        cache: gradle
 
-    - name: Build with Gradle
-      run: gradle assembleDebug
+    - name: Build Debug APK
+      run: gradle assembleDebug --no-daemon --stacktrace
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
         name: Vynora-APK
         path: app/build/outputs/apk/debug/app-debug.apk
+        retention-days: 30
+        if-no-files-found: error

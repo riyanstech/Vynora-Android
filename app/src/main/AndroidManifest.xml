@@ -2,12 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Izin Inti WebRTC -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    
-    <!-- Izin Foreground Service (Wajib untuk Android 14+) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
@@ -28,7 +25,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Activity Transparan untuk Minta Izin Layar Baru (Fix Android 14) -->
         <activity
             android:name=".ScreenPermissionActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
@@ -40,6 +36,7 @@
             android:screenOrientation="portrait"
             tools:replace="screenOrientation" />
 
+        <!-- Gunakan foregroundServiceType yang sesuai -->
         <service
             android:name=".ScreenShareService"
             android:foregroundServiceType="mediaProjection|camera"

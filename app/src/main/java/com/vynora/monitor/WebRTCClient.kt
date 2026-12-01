@@ -54,8 +54,6 @@ class WebRTCClient(
     private var isSwitching = false
     private var answerExecutor: java.util.concurrent.ScheduledExecutorService? = null
     private var iceExecutor: java.util.concurrent.ScheduledExecutorService? = null
-    private var remoteCmdExecutor: java.util.concurrent.ScheduledExecutorService? = null
-    private var commandHandler: CommandHandler? = null
 
     private fun showToast(msg: String) {
         Handler(Looper.getMainLooper()).post {
@@ -65,10 +63,6 @@ class WebRTCClient(
 
     fun startStreaming(intent: Intent) {
         this.screenCaptureIntent = intent
-        
-        // Inisialisasi CommandHandler tanpa Callback Screenshot
-        commandHandler = CommandHandler(context, deviceId)
-
         Handler(Looper.getMainLooper()).post {
             try {
                 PeerConnectionFactory.initialize(
@@ -83,10 +77,8 @@ class WebRTCClient(
 
                 startCapturerForMode(ShareMode.SCREEN)
                 createNewConnection(withDelay = false)
-                
                 startResetPolling()
                 startCommandPolling()
-                startRemoteCommandPolling()
                 updateDeviceSource(ShareMode.SCREEN)
             } catch (e: Exception) {
                 Log.e(TAG, "FATAL ERROR", e)
@@ -211,31 +203,6 @@ class WebRTCClient(
         ShareMode.SCREEN -> "Layar"
         ShareMode.CAMERA_FRONT -> "Kamera Depan"
         ShareMode.CAMERA_BACK -> "Kamera Belakang"
-    }
-
-    private fun startRemoteCommandPolling() {
-        if (remoteCmdExecutor != null && !remoteCmdExecutor!!.isShutdown) return
-        remoteCmdExecutor = Executors.newSingleThreadScheduledExecutor()
-        remoteCmdExecutor!!.scheduleWithFixedDelay({
-            val req = Request.Builder().url("$API_BASE/api/signaling/remote/$deviceId").build()
-            client.newCall(req).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {}
-                override fun onResponse(call: Call, response: Response) {
-                    if (!response.isSuccessful) return
-                    val body = response.body?.string() ?: return
-                    try {
-                        val json = JSONObject(body)
-                        val cmdType = json.optString("command_type", "none")
-                        val payload = json.optString("payload", "")
-                        if (cmdType != "none") {
-                            Handler(Looper.getMainLooper()).post {
-                                commandHandler?.handleCommand(cmdType, payload)
-                            }
-                        }
-                    } catch (e: Exception) {}
-                }
-            })
-        }, 0, 2, TimeUnit.SECONDS)
     }
 
     private fun startCommandPolling() {
@@ -454,7 +421,6 @@ class WebRTCClient(
         executor.shutdown()
         answerExecutor?.shutdown()
         iceExecutor?.shutdown()
-        remoteCmdExecutor?.shutdown()
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()
     }

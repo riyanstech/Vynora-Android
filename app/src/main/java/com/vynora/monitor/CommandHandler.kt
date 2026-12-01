@@ -2,7 +2,6 @@ package com.vynora.monitor
 
 import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjection
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -14,17 +13,15 @@ import org.json.JSONObject
 class CommandHandler(
     private val context: Context,
     private val deviceId: String,
-    private val mediaProjection: MediaProjection? // Bisa null sekarang
+    private val triggerScreenshot: () -> Unit // Callback ke WebRTCClient
 ) {
     private val TAG = "VYNORA_CMD"
 
     fun handleCommand(commandType: String, payload: String) {
         when (commandType) {
             "screenshot" -> {
-                // Karena MediaProjection digunakan oleh WebRTC, 
-                // kita beri tahu parent (lewat Toast dulu atau log)
-                Log.e(TAG, "Screenshot butuh implementasi khusus dengan MediaProjection terpisah.")
-                showToast("Perintah Screenshot diterima (Fitur dalam pengembangan)")
+                Log.d(TAG, "Memicu pengambilan gambar dari Video Stream...")
+                triggerScreenshot()
             }
             "list_apps" -> listApps()
             "run_app" -> runApp(payload)
@@ -49,6 +46,7 @@ class CommandHandler(
             appInfo.put("name", pm.getApplicationLabel(app).toString())
             jsonArray.put(appInfo)
         }
+        // Anda bisa mengirim data JSON ini ke server (endpoint baru)
         Log.d(TAG, "Daftar aplikasi ditemukan: ${jsonArray.length()}")
         showToast("Berhasil memindai ${jsonArray.length()} aplikasi")
     }

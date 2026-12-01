@@ -1,34 +1,43 @@
 package com.vynora.monitor
 
-import android.app.*
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import okhttp3.*
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class ScreenShareService : Service() {
+
     private var webRTCClient: WebRTCClient? = null
     private val API_BASE = "https://vynora-shadow.vercel.app"
     private var currentDeviceId: String? = null
-    private var heartbeatExecutor = Executors.newSingleThreadScheduledExecutor()
+
+    private val heartbeatExecutor = Executors.newSingleThreadScheduledExecutor()
+    @Volatile private var heartbeatStarted = false
+
+    private val statusClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .build()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createNotificationChannel()
-        val notification = NotificationCompat.Builder(this, "VynoraChannel")
-            .setContentTitle("Vynora Monitoring Aktif")
-            .setContentText("Perangkat Anda sedang diamankan oleh Vynora")
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setOngoing(true)
-            .build()
-
-        startForeground(1, notification)
+        val notification = buildNotification()
+        startForeground(NOTIFICATION_ID, notification)
 
         val newDeviceId = intent?.getStringExtra("DEVICE_ID")
         if (newDeviceId != null) currentDeviceId = newDeviceId
@@ -40,7 +49,12 @@ class ScreenShareService : Service() {
             intent?.getParcelableExtra("DATA")
         }
 
-        if (currentDeviceId != null && screenIntent != null) {
+        if (currentDeviceId == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (screenIntent != null) {
             if (webRTCClient == null) {
                 updateStatus("online")
                 startHeartbeat()
@@ -49,46 +63,84 @@ class ScreenShareService : Service() {
             } else {
                 webRTCClient?.updateScreenIntent(screenIntent)
             }
-        } else if (currentDeviceId == null) {
-            stopSelf()
         }
 
-        return START_STICKY 
+        return START_STICKY
+    }
+
+    private fun buildNotification(): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("Vynora Monitoring Aktif")
+            .setContentText("Perangkat Anda sedang diamankan oleh Vynora")
+            .setSmallIcon(R.drawable.ic_shield)
+            .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
     }
 
     private fun startHeartbeat() {
+        if (heartbeatStarted) return
+        heartbeatStarted = true
         heartbeatExecutor.scheduleWithFixedDelay({
-            val json = JSONObject().apply { put("device_id", currentDeviceId); put("status", "online") }
-            val body = json.toString().toRequestBody("application/json".toMediaType())
-            OkHttpClient().newCall(Request.Builder().url("$API_BASE/api/devices/ping").post(body).build()).enqueue(object : Callback {
+            if (currentDeviceId == null) return@scheduleWithFixedDelay
+            val json = JSONObject().apply {
+                put("device_id", currentDeviceId)
+                put("status", "online")
+            }
+            val body = json.toString().toRequestBody(JSON_MEDIA)
+            statusClient.newCall(
+                Request.Builder().url("$API_BASE/api/devices/ping").post(body).build()
+            ).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
-                override fun onResponse(call: Call, response: Response) { response.close() }
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                }
             })
         }, 0, 30, TimeUnit.SECONDS)
     }
 
     private fun updateStatus(status: String) {
-        val json = JSONObject().apply { put("device_id", currentDeviceId); put("status", status) }
-        val body = json.toString().toRequestBody("application/json".toMediaType())
-        OkHttpClient().newCall(Request.Builder().url("$API_BASE/api/devices/status").post(body).build()).enqueue(object : Callback {
+        val deviceId = currentDeviceId ?: return
+        val json = JSONObject().apply {
+            put("device_id", deviceId)
+            put("status", status)
+        }
+        val body = json.toString().toRequestBody(JSON_MEDIA)
+        statusClient.newCall(
+            Request.Builder().url("$API_BASE/api/devices/status").post(body).build()
+        ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) { response.close() }
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+            }
         })
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("VynoraChannel", "Vynora Service", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Vynora Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     override fun onDestroy() {
         updateStatus("offline")
-        webRTCClient?.close()
-        heartbeatExecutor.shutdown()
+        heartbeatStarted = false
+        try { heartbeatExecutor.shutdownNow() } catch (_: Exception) {}
+        try { webRTCClient?.close() } catch (_: Exception) {}
+        webRTCClient = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL_ID = "VynoraChannel"
+        private const val NOTIFICATION_ID = 1
+        private val JSON_MEDIA = "application/json".toMediaType()
+    }
 }

@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusTitle: MaterialTextView
     private lateinit var tvStatusDesc: MaterialTextView
     private lateinit var btnStartShare: MaterialButton
+    private lateinit var btnStartBackground: MaterialButton
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -64,6 +65,7 @@ class MainActivity : AppCompatActivity() {
                 cekIzinSistem()
             } else {
                 Toast.makeText(this, "Beberapa izin ditolak. Fitur mungkin terbatas.", Toast.LENGTH_LONG).show()
+                cekIzinSistem() // Tetap cek izin sistem meskipun ada yang ditolak
             }
         }
 
@@ -94,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         tvStatusTitle = findViewById(R.id.tv_status_title)
         tvStatusDesc = findViewById(R.id.tv_status_desc)
         btnStartShare = findViewById(R.id.btn_start_share)
+        btnStartBackground = findViewById(R.id.btn_start_background)
 
         val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
         deviceId = prefs.getString("device_id", null)
@@ -126,10 +129,26 @@ class MainActivity : AppCompatActivity() {
             barcodeLauncher.launch(options)
         }
 
+        // TOMBOL 1: Aktifkan Latar Belakang (ADB Shell Saja)
+        btnStartBackground.setOnClickListener {
+            if (deviceId == null) {
+                Toast.makeText(this, "Scan QR Code terlebih dahulu", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val intent = Intent(this, ScreenShareService::class.java).apply {
+                putExtra("DEVICE_ID", deviceId)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+            updateUIState("background")
+        }
+
+        // TOMBOL 2: Mulai Berbagi Layar (WebRTC)
         btnStartShare.setOnClickListener {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "Berikan izin kamera terlebih dahulu", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -170,26 +189,35 @@ class MainActivity : AppCompatActivity() {
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_red))
                     tvStatusTitle.text = "Belum Terhubung"
                     tvStatusDesc.text = "Scan QR Code dari Bot Telegram"
+                    btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = false
-                    btnStartShare.text = "Mulai Berbagi Layar"
                 }
                 "paired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
                     imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_blue))
-                    tvStatusTitle.text = "Siap Berbagi"
-                    tvStatusDesc.text = "Tekan tombol di bawah untuk mulai berbagi layar"
+                    tvStatusTitle.text = "Siap Digunakan"
+                    tvStatusDesc.text = "Pilih mode pemantauan di bawah ini"
+                    btnStartBackground.isEnabled = true
                     btnStartShare.isEnabled = true
-                    btnStartShare.text = "Mulai Berbagi Layar"
+                }
+                "background" -> {
+                    cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))
+                    imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
+                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_green))
+                    tvStatusTitle.text = "Mode Latar Belakang"
+                    tvStatusDesc.text = "ADB Shell & Terminal siap digunakan"
+                    btnStartBackground.isEnabled = false
+                    btnStartShare.isEnabled = true
                 }
                 "active" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))
                     imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_green))
                     tvStatusTitle.text = "Aktif Berbagi"
-                    tvStatusDesc.text = "Layar sedang dipantau oleh orang tua"
+                    tvStatusDesc.text = "Layar HP target sedang dipantau"
+                    btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = false
-                    btnStartShare.text = "Sedang Berbagi..."
                 }
             }
         }
@@ -212,7 +240,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun pairingKeServer(token: String) {
         val json = JSONObject().apply {
-            put("name", "Android Device")
+            put("name", "Android Target")
             put("browser", "Native App (${Build.MODEL})")
         }
         val body = json.toString().toRequestBody(JSON_MEDIA)

@@ -4,8 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.YuvImage
@@ -51,6 +49,7 @@ class WebRTCClient(
     private var peerConnectionFactory: PeerConnectionFactory? = null
     private var videoCapturer: VideoCapturer? = null
     private var videoSource: VideoSource? = null
+    private var localVideoTrack: VideoTrack? = null // ✅ Tambahan untuk menyimpan track
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var eglBase: EglBase? = null
     private var peerConnection: PeerConnection? = null
@@ -63,8 +62,8 @@ class WebRTCClient(
     private var remoteCmdExecutor: java.util.concurrent.ScheduledExecutorService? = null
     private var commandHandler: CommandHandler? = null
 
-    // ✅ FITUR SCREENSHOT TANPA MENGGANGGU VIDEO
-    private var isScreenshotRequested = false
+    // FITUR SCREENSHOT
+    @Volatile private var isScreenshotRequested = false
     private var screenshotSink: VideoSink? = null
 
     private fun showToast(msg: String) {
@@ -76,9 +75,8 @@ class WebRTCClient(
     fun startStreaming(intent: Intent) {
         this.screenCaptureIntent = intent
         
-        // Inisialisasi CommandHandler dengan Callback screenshot
         commandHandler = CommandHandler(context, deviceId) {
-            isScreenshotRequested = true // Set flag, nanti VideoSink yang menangkap
+            isScreenshotRequested = true
         }
 
         Handler(Looper.getMainLooper()).post {
@@ -94,7 +92,6 @@ class WebRTCClient(
                     .createPeerConnectionFactory()
 
                 startCapturerForMode(ShareMode.SCREEN)
-                setupScreenshotSink() // Daftarkan VideoSink
                 createNewConnection(withDelay = false)
                 
                 startResetPolling()
@@ -107,20 +104,20 @@ class WebRTCClient(
         }
     }
 
-    // ✅ SETUP VIDEO SINK UNTUK SCREENSHOT
+    // SETUP VIDEO SINK UNTUK SCREENSHOT
     private fun setupScreenshotSink() {
-        screenshotSink = object : VideoSink {
-            override fun onFrame(frame: VideoFrame) {
-                if (isScreenshotRequested) {
-                    isScreenshotRequested = false // Reset flag
-                    Log.d(TAG, "Frame ditangkap untuk Screenshot!")
-                    
-                    // Konversi Frame YUV ke Bitmap dan kirim ke server di background thread
-                    executor.execute {
-                        try {
-                            val i420Buffer = frame.buffer.toI420()
+        if (screenshotSink != null) return
+
+        screenshotSink = VideoSink { frame ->
+            if (isScreenshotRequested) {
+                isScreenshotRequested = false
+                Log.d(TAG, "Frame ditangkap untuk Screenshot!")
+                
+                executor.execute {
+                    try {
+                        val i420Buffer = frame.buffer.toI420()
+                        if (i420Buffer != null) {
                             val nv21 = yuvToNv21(i420Buffer)
-                            
                             val yuvImage = YuvImage(nv21, ImageFormat.NV21, frame.buffer.width, frame.buffer.height, null)
                             val out = ByteArrayOutputStream()
                             yuvImage.compressToJpeg(Rect(0, 0, frame.buffer.width, frame.buffer.height), 80, out)
@@ -128,41 +125,49 @@ class WebRTCClient(
                             
                             i420Buffer.release()
                             uploadScreenshot(imageBytes)
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Gagal memproses frame screenshot", e)
                         }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Gagal memproses frame screenshot", e)
                     }
                 }
-                frame.release()
             }
+            frame.release()
         }
-        // Daftarkan sink ke source agar menerima frame
-        videoSource?.addSink(screenshotSink)
+        
+        localVideoTrack?.addSink(screenshotSink)
     }
 
-    // Konversi YUV (I420) ke NV21 (Format standar Android untuk JPEG)
-    private fun yuvToNv21(i420: JavaI420Buffer): ByteArray {
+    // Konversi YUV (I420) ke NV21
+    private fun yuvToNv21(i420: VideoFrame.I420Buffer): ByteArray {
         val width = i420.width
         val height = i420.height
         val nv21 = ByteArray(width * height * 3 / 2)
-        
+
         val yBuffer = i420.dataY
         val uBuffer = i420.dataU
         val vBuffer = i420.dataV
-        
-        // Copy Y
-        System.arraycopy(yBuffer, 0, nv21, 0, yBuffer.remaining())
-        
-        // Interleave V dan U untuk NV21
-        val chromaWidth = width / 2
+        val strideY = i420.strideY
+        val strideU = i420.strideU
+        val strideV = i420.strideV
+
+        var pos = 0
+        // Y
+        for (row in 0 until height) {
+            val rowStart = row * strideY
+            for (col in 0 until width) {
+                nv21[pos++] = yBuffer.get(rowStart + col)
+            }
+        }
+
+        // V dan U (Interleaved untuk NV21)
         val chromaHeight = height / 2
-        val vOffset = width * height
-        val uOffset = vOffset + (width * height) / 4
-        
-        for (i in 0 until chromaHeight) {
-            for (j in 0 until chromaWidth) {
-                nv21[vOffset + (i * chromaWidth * 2) + (j * 2)] = vBuffer.get(i * uBuffer.stride() + j)
-                nv21[vOffset + (i * chromaWidth * 2) + (j * 2) + 1] = uBuffer.get(i * uBuffer.stride() + j)
+        val chromaWidth = width / 2
+        for (row in 0 until chromaHeight) {
+            val vRowStart = row * strideV
+            val uRowStart = row * strideU
+            for (col in 0 until chromaWidth) {
+                nv21[pos++] = vBuffer.get(vRowStart + col)
+                nv21[pos++] = uBuffer.get(uRowStart + col)
             }
         }
         return nv21
@@ -196,7 +201,6 @@ class WebRTCClient(
 
                 currentMode = ShareMode.SCREEN
                 startCapturerForMode(ShareMode.SCREEN)
-                setupScreenshotSink() // Re-attach sink karena videoSource baru
                 createNewConnection(withDelay = true)
                 updateDeviceSource(ShareMode.SCREEN)
                 showToast("Beralih ke Layar")
@@ -277,7 +281,6 @@ class WebRTCClient(
                 Handler(Looper.getMainLooper()).postDelayed({
                     try {
                         startCapturerForMode(mode)
-                        setupScreenshotSink() // Re-attach sink
                         createNewConnection(withDelay = false)
                         updateDeviceSource(mode)
                         showToast("Beralih ke ${labelFor(mode)}")
@@ -286,7 +289,6 @@ class WebRTCClient(
                         try {
                             currentMode = ShareMode.SCREEN
                             startCapturerForMode(ShareMode.SCREEN)
-                            setupScreenshotSink()
                             createNewConnection(withDelay = false)
                             updateDeviceSource(ShareMode.SCREEN)
                         } catch (e2: Exception) {}
@@ -405,8 +407,14 @@ class WebRTCClient(
                 override fun onRenegotiationNeeded() {}
                 override fun onAddTrack(r: RtpReceiver?, s: Array<out MediaStream>?) {}
             })
+            
             if (videoSource != null) {
-                peerConnectionFactory?.createVideoTrack("video0", videoSource)?.let { videoSender = peerConnection?.addTrack(it, listOf("stream0")) }
+                // ✅ Buat Track, simpan ke variabel, lalu tambahkan sink
+                localVideoTrack = peerConnectionFactory?.createVideoTrack("video0", videoSource)
+                localVideoTrack?.let { track ->
+                    videoSender = peerConnection?.addTrack(track, listOf("stream0"))
+                    setupScreenshotSink() 
+                }
             }
             createOffer()
         }, delayMs)
@@ -532,7 +540,7 @@ class WebRTCClient(
     fun close() {
         Handler(Looper.getMainLooper()).post {
             try {
-                videoSource?.removeSink(screenshotSink) // Lepas sink
+                localVideoTrack?.removeSink(screenshotSink)
                 videoCapturer?.stopCapture()
                 videoCapturer?.dispose()
                 videoSource?.dispose()

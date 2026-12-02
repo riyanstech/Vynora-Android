@@ -24,6 +24,7 @@ import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 class ScreenShareService : Service() {
@@ -176,7 +177,7 @@ class ScreenShareService : Service() {
                     })
                 }
             })
-        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+        } catch (_: RejectedExecutionException) {}
     }
 
     private fun scheduleCommandPolling(delaySeconds: Long) {
@@ -188,7 +189,7 @@ class ScreenShareService : Service() {
                     }
                 }, delaySeconds, TimeUnit.SECONDS)
             }
-        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+        } catch (_: RejectedExecutionException) {}
     }
 
     private fun buildNotification(): Notification {
@@ -224,4 +225,52 @@ class ScreenShareService : Service() {
         }, 0, 15, TimeUnit.SECONDS)
     }
 
-    private fun update
+    private fun updateStatus(status: String) {
+        val deviceId = currentDeviceId ?: return
+        val json = JSONObject().apply {
+            put("device_id", deviceId)
+            put("status", status)
+        }
+        val body = json.toString().toRequestBody(JSON_MEDIA)
+
+        statusClient.newCall(
+            Request.Builder().url("$API_BASE/api/devices/status").post(body).build()
+        ).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {}
+            override fun onResponse(call: Call, response: Response) {
+                response.close()
+            }
+        })
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Vynora Service",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        updateStatus("offline")
+        heartbeatStarted = false
+
+        try { heartbeatExecutor.shutdownNow() } catch (_: Exception) {}
+        try { commandExecutor.shutdownNow() } catch (_: Exception) {}
+        try { webRTCClient?.close() } catch (_: Exception) {}
+        webRTCClient = null
+
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        private const val CHANNEL_ID = "VynoraChannel"
+        private const val NOTIFICATION_ID = 1
+        private val JSON_MEDIA = "application/json".toMediaType()
+    }
+}

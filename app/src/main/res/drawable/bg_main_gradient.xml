@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#030712" /> <!-- Biru sangat gelap -->
+        </shape>
+    </item>
+    <!-- Efek Glow Biru di bagian atas -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="#00030712"
+                android:startColor="#330066FF"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

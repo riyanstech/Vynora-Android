@@ -75,19 +75,23 @@ class WebRTCClient(
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private var peerConnectionFactory: PeerConnectionFactory? = null
 
-    // Capturer yang SEDANG aktif (bisa screen atau camera)
-    private var videoCapturer: VideoCapturer? = null
-    private var videoSource: VideoSource? = null
-
-    // Sesi layar yang DIPERTAHANKAN agar MediaProjection tidak mati saat pindah ke kamera
+    // ===== State capturer LAYAR (dapat di-pause tanpa dimatikan) =====
     private var screenCapturer: VideoCapturer? = null
     private var screenVideoSource: VideoSource? = null
+    private var screenSurfaceTextureHelper: SurfaceTextureHelper? = null
     @Volatile private var isScreenCapturerRunning = false
-
-    // Generation counter untuk membedakan callback onStop dari capturer lama vs baru
     @Volatile private var screenCapturerGeneration = 0
 
+    // ===== State capturer KAMERA (dispose saat pindah mode) =====
+    private var cameraCapturer: VideoCapturer? = null
+    private var cameraVideoSource: VideoSource? = null
+    private var cameraSurfaceTextureHelper: SurfaceTextureHelper? = null
+
+    // ===== Referensi aktif saat ini (menunjuk ke screen ATAU camera) =====
+    private var videoCapturer: VideoCapturer? = null
+    private var videoSource: VideoSource? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
+
     private var eglBase: EglBase? = null
     private var peerConnection: PeerConnection? = null
     private var videoSender: RtpSender? = null
@@ -139,16 +143,9 @@ class WebRTCClient(
     fun updateScreenIntent(newIntent: Intent) {
         this.screenCaptureIntent = newIntent
         postMain {
+            isSwitching = true
             try {
-                // Bersihkan kamera dulu jika sedang di mode kamera
-                if (currentMode != ShareMode.SCREEN && videoCapturer != null && videoCapturer !== screenCapturer) {
-                    try { videoCapturer?.stopCapture() } catch (_: Exception) {}
-                    try { videoCapturer?.dispose() } catch (_: Exception) {}
-                    videoCapturer = null
-                    try { videoSource?.dispose() } catch (_: Exception) {}
-                    videoSource = null
-                }
-
+                disposeCameraCapturer()
                 disposeScreenCapturer()
                 currentMode = ShareMode.SCREEN
                 startCapturerForMode(ShareMode.SCREEN)
@@ -156,7 +153,9 @@ class WebRTCClient(
                 updateDeviceSource(ShareMode.SCREEN)
                 showToast("Beralih ke Layar")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to switch to screen", e)
+                Log.e(TAG, "Failed to switch to screen via new intent", e)
+            } finally {
+                isSwitching = false
             }
         }
     }
@@ -183,41 +182,59 @@ class WebRTCClient(
         try { commandClient.connectionPool.evictAll() } catch (_: Exception) {}
     }
 
+    // ============ MANAJEMEN CAPTURER ============
+
     private fun disposeScreenCapturer() {
-        // Invalidate semua callback onStop yang masih pending untuk capturer ini
         screenCapturerGeneration++
 
         val capturer = screenCapturer
         val source = screenVideoSource
+        val helper = screenSurfaceTextureHelper
 
         if (videoCapturer === capturer) videoCapturer = null
         if (videoSource === source) videoSource = null
+        if (surfaceTextureHelper === helper) surfaceTextureHelper = null
 
         screenCapturer = null
         screenVideoSource = null
+        screenSurfaceTextureHelper = null
         isScreenCapturerRunning = false
 
         try { capturer?.stopCapture() } catch (_: Exception) {}
         try { capturer?.dispose() } catch (_: Exception) {}
         try { source?.dispose() } catch (_: Exception) {}
+        try { helper?.dispose() } catch (_: Exception) {}
+    }
+
+    private fun disposeCameraCapturer() {
+        val capturer = cameraCapturer
+        val source = cameraVideoSource
+        val helper = cameraSurfaceTextureHelper
+
+        if (videoCapturer === capturer) videoCapturer = null
+        if (videoSource === source) videoSource = null
+        if (surfaceTextureHelper === helper) surfaceTextureHelper = null
+
+        cameraCapturer = null
+        cameraVideoSource = null
+        cameraSurfaceTextureHelper = null
+
+        try { capturer?.stopCapture() } catch (_: Exception) {}
+        try { capturer?.dispose() } catch (_: Exception) {}
+        try { source?.dispose() } catch (_: Exception) {}
+        try { helper?.dispose() } catch (_: Exception) {}
     }
 
     private fun disposeAllCapturers() {
-        val currentCapturer = videoCapturer
-        val currentSource = videoSource
-        videoCapturer = null
-        videoSource = null
-
-        // Dispose non-screen capturer (camera) jika ada
-        if (currentCapturer != null && currentCapturer !== screenCapturer) {
-            try { currentCapturer.stopCapture() } catch (_: Exception) {}
-            try { currentCapturer.dispose() } catch (_: Exception) {}
-        }
-        if (currentSource != null && currentSource !== screenVideoSource) {
-            try { currentSource.dispose() } catch (_: Exception) {}
-        }
-
+        disposeCameraCapturer()
         disposeScreenCapturer()
+    }
+
+    private fun computeCaptureSize(w: Int, h: Int, maxDim: Int): Pair<Int, Int> {
+        val scale = if (maxOf(w, h) > maxDim) maxDim.toFloat() / maxOf(w, h) else 1f
+        val rw = ((w * scale).toInt() / 2) * 2
+        val rh = ((h * scale).toInt() / 2) * 2
+        return Pair(rw, rh)
     }
 
     private fun startCapturerForMode(mode: ShareMode) {
@@ -231,25 +248,33 @@ class WebRTCClient(
         val factory = peerConnectionFactory ?: throw IllegalStateException("PeerConnectionFactory belum siap")
         val egl = eglBase ?: throw IllegalStateException("EglBase belum siap")
 
-        videoSource = factory.createVideoSource(false)
-        if (surfaceTextureHelper == null) {
-            surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", egl.eglBaseContext)
-        }
+        // KUNCI: Setiap capturer punya SurfaceTextureHelper-nya SENDIRI.
+        // Tanpa ini, Camera2Capturer akan crash di background saat startListening
+        // karena helper masih dipakai screen capturer yang di-pause.
+        val newHelper = SurfaceTextureHelper.create(
+            if (mode == ShareMode.SCREEN) "VynoraScreenCaptureThread" else "VynoraCameraCaptureThread",
+            egl.eglBaseContext
+        )
+        val newSource = factory.createVideoSource(false)
 
+        var newCapturer: VideoCapturer? = null
         try {
-            videoCapturer = when (mode) {
+            newCapturer = when (mode) {
                 ShareMode.SCREEN -> {
-                    val intent = screenCaptureIntent ?: throw IllegalStateException("Intent screen null")
+                    val intent = screenCaptureIntent
+                        ?: throw IllegalStateException("Intent screen null")
                     val myGeneration = ++screenCapturerGeneration
                     ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {
                         override fun onStop() {
                             if (myGeneration != screenCapturerGeneration) {
-                                Log.d(TAG, "onStop dari capturer lama (generation $myGeneration), diabaikan")
+                                Log.d(TAG, "onStop dari capturer lama (gen $myGeneration), diabaikan")
                                 return
                             }
                             Log.d(TAG, "MediaProjection dihentikan secara eksternal")
-                            disposeScreenCapturer()
-                            showToast("Berbagi layar dihentikan dari sistem")
+                            postMain {
+                                disposeScreenCapturer()
+                                showToast("Berbagi layar dihentikan dari sistem")
+                            }
                         }
                     })
                 }
@@ -267,37 +292,75 @@ class WebRTCClient(
                 }
             }
 
-            videoCapturer?.initialize(surfaceTextureHelper, context, videoSource?.capturerObserver)
+            newCapturer.initialize(newHelper, context, newSource.capturerObserver)
 
             when (mode) {
                 ShareMode.SCREEN -> {
                     val dm = context.resources.displayMetrics
-                    val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
-                    val scale = if (maxDim > 1920) 1920f / maxDim else 1f
-                    val w = ((dm.widthPixels * scale).toInt() / 2) * 2
-                    val h = ((dm.heightPixels * scale).toInt() / 2) * 2
-                    videoCapturer?.startCapture(w, h, 30)
+                    val (w, h) = computeCaptureSize(dm.widthPixels, dm.heightPixels, 1920)
+                    newCapturer.startCapture(w, h, 30)
 
-                    screenCapturer = videoCapturer
-                    screenVideoSource = videoSource
+                    screenCapturer = newCapturer
+                    screenVideoSource = newSource
+                    screenSurfaceTextureHelper = newHelper
                     isScreenCapturerRunning = true
                 }
-                else -> videoCapturer?.startCapture(1280, 720, 30)
+                else -> {
+                    newCapturer.startCapture(1280, 720, 30)
+
+                    cameraCapturer = newCapturer
+                    cameraVideoSource = newSource
+                    cameraSurfaceTextureHelper = newHelper
+                }
             }
+
+            videoCapturer = newCapturer
+            videoSource = newSource
+            surfaceTextureHelper = newHelper
             currentMode = mode
         } catch (e: Exception) {
-            try { videoCapturer?.stopCapture() } catch (_: Exception) {}
-            try { videoCapturer?.dispose() } catch (_: Exception) {}
-            videoCapturer = null
-            try { videoSource?.dispose() } catch (_: Exception) {}
-            videoSource = null
+            try { newCapturer?.stopCapture() } catch (_: Exception) {}
+            try { newCapturer?.dispose() } catch (_: Exception) {}
+            try { newSource.dispose() } catch (_: Exception) {}
+            try { newHelper.dispose() } catch (_: Exception) {}
+
             if (mode == ShareMode.SCREEN) {
                 screenCapturer = null
                 screenVideoSource = null
+                screenSurfaceTextureHelper = null
                 isScreenCapturerRunning = false
             }
             throw e
         }
+    }
+
+    /**
+     * Kembalikan screen capturer (yang sedang di-pause) ke state aktif.
+     * Return true jika berhasil, false jika sesi layar sudah hilang dan butuh intent baru.
+     */
+    private fun restoreScreenCapturer(): Boolean {
+        val capturer = screenCapturer ?: return false
+        val source = screenVideoSource ?: return false
+        val helper = screenSurfaceTextureHelper ?: return false
+
+        videoCapturer = capturer
+        videoSource = source
+        surfaceTextureHelper = helper
+        currentMode = ShareMode.SCREEN
+
+        if (!isScreenCapturerRunning) {
+            try {
+                val dm = context.resources.displayMetrics
+                val (w, h) = computeCaptureSize(dm.widthPixels, dm.heightPixels, 1920)
+                capturer.startCapture(w, h, 30)
+                isScreenCapturerRunning = true
+            } catch (e: Exception) {
+                Log.e(TAG, "Gagal restart screen capture", e)
+                disposeScreenCapturer()
+                return false
+            }
+        }
+        return true
     }
 
     private fun switchSource(mode: ShareMode) {
@@ -307,21 +370,18 @@ class WebRTCClient(
         postMain {
             try {
                 if (mode == ShareMode.CAMERA_FRONT || mode == ShareMode.CAMERA_BACK) {
-                    // --- PINDAH KE KAMERA ---
-                    // KUNCI: JANGAN panggil screenCapturer?.stopCapture()
-                    // karena itu akan mematikan MediaProjection & memicu onStop callback
+                    // ===== PINDAH KE KAMERA =====
                     if (currentMode == ShareMode.SCREEN) {
-                        // Capturer layar TETAP BERJALAN di latar belakang
-                        // Frames-nya akan dibuang karena tidak ada track yang mengonsumsi
-                        Log.d(TAG, "Pause layar (capturer tetap berjalan), beralih ke kamera")
+                        // KUNCI: JANGAN stopCapture() pada screen.
+                        // MediaProjection single-use; stop = mati permanen.
+                        // Screen capturer tetap berjalan di background; frame-nya dibuang.
+                        videoCapturer = null
+                        videoSource = null
+                        surfaceTextureHelper = null
                     } else {
-                        // Kamera ke kamera: matikan yang lama
-                        try { videoCapturer?.stopCapture() } catch (_: Exception) {}
-                        try { videoCapturer?.dispose() } catch (_: Exception) {}
-                        try { videoSource?.dispose() } catch (_: Exception) {}
+                        // Kamera ke kamera: dispose yang lama
+                        disposeCameraCapturer()
                     }
-                    videoCapturer = null
-                    videoSource = null
 
                     startCapturerForMode(mode)
                     createNewConnection(withDelay = false)
@@ -330,56 +390,33 @@ class WebRTCClient(
                     isSwitching = false
 
                 } else {
-                    // --- PINDAH KE LAYAR ---
-                    // Matikan kamera
-                    if (videoCapturer != null && videoCapturer !== screenCapturer) {
-                        try { videoCapturer?.stopCapture() } catch (_: Exception) {}
-                        try { videoCapturer?.dispose() } catch (_: Exception) {}
-                        try { videoSource?.dispose() } catch (_: Exception) {}
-                    }
-                    videoCapturer = null
-                    videoSource = null
+                    // ===== PINDAH KE LAYAR =====
+                    disposeCameraCapturer()
 
-                    // Reuse sesi layar yang masih berjalan
-                    if (screenCapturer != null && screenVideoSource != null) {
-                        videoCapturer = screenCapturer
-                        videoSource = screenVideoSource
-                        currentMode = ShareMode.SCREEN
-
-                        // KUNCI: JANGAN panggil startCapture() jika sudah running
-                        // (ScreenCapturerAndroid akan throw / membuat VirtualDisplay duplikat)
-                        if (!isScreenCapturerRunning) {
-                            val dm = context.resources.displayMetrics
-                            val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
-                            val scale = if (maxDim > 1920) 1920f / maxDim else 1f
-                            val w = ((dm.widthPixels * scale).toInt() / 2) * 2
-                            val h = ((dm.heightPixels * scale).toInt() / 2) * 2
-                            videoCapturer?.startCapture(w, h, 30)
-                            isScreenCapturerRunning = true
-                        }
-
+                    if (restoreScreenCapturer()) {
                         createNewConnection(withDelay = false)
                         updateDeviceSource(ShareMode.SCREEN)
                         showToast("Beralih ke Layar (Tanpa Pop-up)")
-                        isSwitching = false
                     } else {
-                        // Sesi layar hilang (misal user menekan Stop di notifikasi)
-                        // Minta izin baru lewat activity
+                        // Sesi layar hilang (misal user tap Stop di notifikasi)
                         val intent = Intent(context, ScreenPermissionActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
                         showToast("Meminta izin layar baru...")
-                        isSwitching = false
                     }
+                    isSwitching = false
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Gagal switch, fallback ke layar", e)
-                showToast("Kamera gagal, kembali ke Layar")
+                Log.e(TAG, "Gagal switch ke ${mode.wireName}, fallback ke layar", e)
                 try {
-                    currentMode = ShareMode.SCREEN
-                    startCapturerForMode(ShareMode.SCREEN)
-                    createNewConnection(withDelay = false)
-                    updateDeviceSource(ShareMode.SCREEN)
+                    disposeCameraCapturer()
+                    if (restoreScreenCapturer()) {
+                        createNewConnection(withDelay = false)
+                        updateDeviceSource(ShareMode.SCREEN)
+                        showToast("Kamera gagal, kembali ke Layar")
+                    } else {
+                        showToast("Kamera gagal dan sesi layar hilang")
+                    }
                 } catch (e2: Exception) {
                     Log.e(TAG, "Fallback gagal", e2)
                 }
@@ -394,18 +431,17 @@ class WebRTCClient(
         ShareMode.CAMERA_BACK -> "Kamera Belakang"
     }
 
+    // ============ POLLING ============
+
     private fun startCommandPolling() {
         if (executor.isShutdown) return
-
         try {
             executor.execute(object : Runnable {
                 override fun run() {
                     if (executor.isShutdown) return
-
                     val req = Request.Builder()
                         .url("$API_BASE/api/signaling/command/$deviceId?timeout=8")
                         .build()
-
                     commandClient.newCall(req).enqueue(object : Callback {
                         override fun onFailure(call: Call, e: IOException) {
                             scheduleCommandPolling(2)
@@ -451,9 +487,7 @@ class WebRTCClient(
         try {
             if (!executor.isShutdown) {
                 executor.schedule(object : Runnable {
-                    override fun run() {
-                        startCommandPolling()
-                    }
+                    override fun run() { startCommandPolling() }
                 }, delaySeconds, TimeUnit.SECONDS)
             }
         } catch (_: RejectedExecutionException) {}
@@ -465,16 +499,15 @@ class WebRTCClient(
             put("source", mode.wireName)
         }
         val body = json.toString().toRequestBody(JSON_MEDIA)
-
         signalingClient.newCall(
             Request.Builder().url("$API_BASE/api/devices/source").post(body).build()
         ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) {
-                response.close()
-            }
+            override fun onResponse(call: Call, response: Response) { response.close() }
         })
     }
+
+    // ============ PEER CONNECTION ============
 
     private fun createNewConnection(withDelay: Boolean = false) {
         try { answerExecutor?.shutdownNow() } catch (_: Exception) {}
@@ -490,7 +523,6 @@ class WebRTCClient(
         try { signalingClient.connectionPool.evictAll() } catch (_: Exception) {}
 
         val delayMs = if (withDelay) 600L else 0L
-
         Handler(Looper.getMainLooper()).postDelayed({
             val factory = peerConnectionFactory ?: return@postDelayed
 
@@ -523,7 +555,6 @@ class WebRTCClient(
                 override fun onIceCandidate(c: IceCandidate?) {
                     c?.let { sendIceCandidate(it) }
                 }
-
                 override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
                 override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
                 override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {
@@ -553,11 +584,9 @@ class WebRTCClient(
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
         }
-
         peerConnection?.createOffer(object : SdpObserver {
             override fun onCreateSuccess(sdp: SessionDescription?) {
                 if (sdp == null) return
-
                 peerConnection?.setLocalDescription(object : SdpObserver {
                     override fun onCreateSuccess(p0: SessionDescription?) {}
                     override fun onSetSuccess() {
@@ -568,11 +597,9 @@ class WebRTCClient(
                     override fun onSetFailure(e: String?) {}
                 }, sdp)
             }
-
             override fun onCreateFailure(e: String?) {
                 Log.e(TAG, "createOffer failed: $e")
             }
-
             override fun onSetSuccess() {}
             override fun onSetFailure(e: String?) {}
         }, constraints)
@@ -582,7 +609,6 @@ class WebRTCClient(
         try {
             val params = videoSender?.parameters ?: return
             if (params.encodings.isNullOrEmpty()) return
-
             params.encodings.forEach { enc ->
                 enc.maxBitrateBps = if (currentMode == ShareMode.SCREEN) 4_000_000 else 2_500_000
                 enc.maxFramerate = 30
@@ -597,12 +623,10 @@ class WebRTCClient(
             executor.scheduleWithFixedDelay(object : Runnable {
                 override fun run() {
                     if (executor.isShutdown) return
-
                     signalingClient.newCall(
                         Request.Builder().url("$API_BASE/api/signaling/reset/$deviceId").build()
                     ).enqueue(object : Callback {
                         override fun onFailure(call: Call, e: IOException) {}
-
                         override fun onResponse(call: Call, response: Response) {
                             response.use { resp ->
                                 if (resp.isSuccessful && (resp.body?.string()?.contains("true") == true)) {
@@ -618,18 +642,18 @@ class WebRTCClient(
         } catch (_: RejectedExecutionException) {}
     }
 
+    // ============ SIGNALING ============
+
     private fun sendSdpOffer(sdp: String) {
         val json = JSONObject().apply {
             put("device_id", deviceId)
             put("sdp", sdp)
         }
         val body = json.toString().toRequestBody(JSON_MEDIA)
-
         signalingClient.newCall(
             Request.Builder().url("$API_BASE/api/signaling/offer").post(body).build()
         ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
-
             override fun onResponse(call: Call, response: Response) {
                 response.use { resp ->
                     if (resp.isSuccessful) {
@@ -652,21 +676,17 @@ class WebRTCClient(
             })
         }
         val body = json.toString().toRequestBody(JSON_MEDIA)
-
         signalingClient.newCall(
             Request.Builder().url("$API_BASE/api/signaling/ice").post(body).build()
         ).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) {
-                response.close()
-            }
+            override fun onResponse(call: Call, response: Response) { response.close() }
         })
     }
 
     private fun startPollingAnswer() {
         val existing = answerExecutor
         if (existing != null && !existing.isShutdown) return
-
         val exec = Executors.newSingleThreadScheduledExecutor()
         answerExecutor = exec
         scheduleAnswerPoll(exec, 0)
@@ -675,16 +695,13 @@ class WebRTCClient(
     private fun scheduleAnswerPoll(exec: ScheduledExecutorService, delaySeconds: Long) {
         try {
             if (exec.isShutdown) return
-
             exec.schedule(object : Runnable {
                 override fun run() {
                     if (exec.isShutdown) return
-
                     if (peerConnection?.remoteDescription != null) {
                         exec.shutdown()
                         return
                     }
-
                     signalingClient.newCall(
                         Request.Builder()
                             .url("$API_BASE/api/signaling/answer?device_id=$deviceId&timeout=8")
@@ -693,10 +710,8 @@ class WebRTCClient(
                         override fun onFailure(call: Call, e: IOException) {
                             scheduleAnswerPoll(exec, 2)
                         }
-
                         override fun onResponse(call: Call, response: Response) {
                             var hasData = false
-
                             response.use { resp ->
                                 if (resp.isSuccessful) {
                                     val bodyStr = resp.body?.string() ?: ""
@@ -718,7 +733,6 @@ class WebRTCClient(
                                     } catch (_: Exception) {}
                                 }
                             }
-
                             if (!hasData && !exec.isShutdown) {
                                 scheduleAnswerPoll(exec, 0)
                             }
@@ -732,7 +746,6 @@ class WebRTCClient(
     private fun startPollingIce() {
         val existing = iceExecutor
         if (existing != null && !existing.isShutdown) return
-
         val exec = Executors.newSingleThreadScheduledExecutor()
         iceExecutor = exec
         scheduleIcePoll(exec, 0)
@@ -741,11 +754,9 @@ class WebRTCClient(
     private fun scheduleIcePoll(exec: ScheduledExecutorService, delaySeconds: Long) {
         try {
             if (exec.isShutdown) return
-
             exec.schedule(object : Runnable {
                 override fun run() {
                     if (exec.isShutdown) return
-
                     signalingClient.newCall(
                         Request.Builder()
                             .url("$API_BASE/api/signaling/ice/$deviceId?role=child&timeout=8")
@@ -754,17 +765,14 @@ class WebRTCClient(
                         override fun onFailure(call: Call, e: IOException) {
                             scheduleIcePoll(exec, 2)
                         }
-
                         override fun onResponse(call: Call, response: Response) {
                             var hasData = false
-
                             response.use { resp ->
                                 if (resp.isSuccessful) {
                                     val bodyStr = resp.body?.string() ?: ""
                                     try {
                                         val candidates = JSONObject(bodyStr).getJSONArray("candidates")
                                         if (candidates.length() > 0) hasData = true
-
                                         for (i in 0 until candidates.length()) {
                                             val c = candidates.getJSONObject(i)
                                             val ice = IceCandidate(
@@ -777,7 +785,6 @@ class WebRTCClient(
                                     } catch (_: Exception) {}
                                 }
                             }
-
                             val delay = if (hasData) 0L else 1L
                             scheduleIcePoll(exec, delay)
                         }

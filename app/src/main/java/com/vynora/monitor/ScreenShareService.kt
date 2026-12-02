@@ -1,15 +1,19 @@
 package com.vynora.monitor
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -42,8 +46,12 @@ class ScreenShareService : Service() {
             createNotificationChannel()
             val notification = buildNotification()
 
+            val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
             val newDeviceId = intent?.getStringExtra("DEVICE_ID")
             if (newDeviceId != null) currentDeviceId = newDeviceId
+            if (currentDeviceId == null) {
+                currentDeviceId = prefs.getString("device_id", null)
+            }
 
             val screenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent?.getParcelableExtra("DATA", Intent::class.java)
@@ -52,11 +60,18 @@ class ScreenShareService : Service() {
                 intent?.getParcelableExtra("DATA")
             }
 
-            // KUNCI 1: WAJIB startForeground DI PALING ATAS SEBELUM CEK LAINNYA
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val type = if (screenIntent != null) {
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                        if (ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                        }
+                        t
                     } else {
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                     }
@@ -66,8 +81,12 @@ class ScreenShareService : Service() {
                 }
             } catch (e: Exception) {
                 Log.e("VYNORA_SERVICE", "Gagal startForeground: ${e.message}")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                try {
                     startForeground(NOTIFICATION_ID, notification)
+                } catch (e2: Exception) {
+                    Log.e("VYNORA_SERVICE", "Gagal startForeground fallback: ${e2.message}")
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
             }
 
@@ -82,13 +101,11 @@ class ScreenShareService : Service() {
                 startCommandPolling()
             }
 
-            // KUNCI 2: Jika ada izin layar baru, hancurkan WebRTC lama dan buat baru
             if (screenIntent != null) {
                 if (webRTCClient == null) {
                     webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
                     webRTCClient?.startStreaming(screenIntent)
                 } else {
-                    // Recreate untuk menghindari "MediaProjection Token Expired" di Android 14
                     webRTCClient?.close()
                     webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
                     webRTCClient?.startStreaming(screenIntent)
@@ -102,44 +119,76 @@ class ScreenShareService : Service() {
     }
 
     private fun startCommandPolling() {
-        commandExecutor.execute(object : Runnable {
-            override fun run() {
-                if (commandExecutor.isShutdown) return
-                val deviceId = currentDeviceId ?: return
-                val req = Request.Builder().url("$API_BASE/api/terminal/poll/$deviceId?timeout=8").build()
-                    
-                statusClient.newCall(req).enqueue(object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        commandExecutor.schedule({ this@ScreenShareService.startCommandPolling() }, 5, TimeUnit.SECONDS)
-                    }
-                    override fun onResponse(call: Call, response: Response) {
-                        var hasData = false
-                        response.use { resp ->
-                            if (resp.isSuccessful) {
-                                val body = resp.body?.string() ?: ""
-                                try {
-                                    val json = JSONObject(body)
-                                    if (json.optBoolean("has_command", false)) {
-                                        hasData = true
-                                        val data = json.getJSONObject("data")
-                                        val action = data.getString("action")
-                                        
-                                        if (action == "shell" && data.optJSONObject("payload")?.optString("command") == "screen") {
-                                            val intent = Intent(applicationContext, ScreenPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            applicationContext.startActivity(intent)
-                                        } else {
-                                            CommandExecutor.execute(applicationContext, deviceId, action, data.optJSONObject("payload") ?: JSONObject())
-                                        }
-                                    }
-                                } catch (_: Exception) {}
-                            }
+        if (commandExecutor.isShutdown) return
+
+        try {
+            commandExecutor.execute(object : Runnable {
+                override fun run() {
+                    if (commandExecutor.isShutdown) return
+
+                    val deviceId = currentDeviceId ?: return
+                    val req = Request.Builder()
+                        .url("$API_BASE/api/terminal/poll/$deviceId?timeout=8")
+                        .build()
+
+                    statusClient.newCall(req).enqueue(object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            scheduleCommandPolling(5)
                         }
-                        val delay = if (hasData) 1L else 0L
-                        commandExecutor.schedule({ this@ScreenShareService.startCommandPolling() }, delay, TimeUnit.SECONDS)
+
+                        override fun onResponse(call: Call, response: Response) {
+                            var hasData = false
+                            response.use { resp ->
+                                if (resp.isSuccessful) {
+                                    val body = resp.body?.string() ?: ""
+                                    try {
+                                        val json = JSONObject(body)
+                                        if (json.optBoolean("has_command", false)) {
+                                            hasData = true
+                                            val data = json.getJSONObject("data")
+                                            val action = data.getString("action")
+
+                                            if (action == "shell" &&
+                                                data.optJSONObject("payload")
+                                                    ?.optString("command") == "screen"
+                                            ) {
+                                                val intent = Intent(
+                                                    applicationContext,
+                                                    ScreenPermissionActivity::class.java
+                                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                applicationContext.startActivity(intent)
+                                            } else {
+                                                CommandExecutor.execute(
+                                                    applicationContext,
+                                                    deviceId,
+                                                    action,
+                                                    data.optJSONObject("payload") ?: JSONObject()
+                                                )
+                                            }
+                                        }
+                                    } catch (_: Exception) {}
+                                }
+                            }
+
+                            val delay = if (hasData) 1L else 0L
+                            scheduleCommandPolling(delay)
+                        }
+                    })
+                }
+            })
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    private fun scheduleCommandPolling(delaySeconds: Long) {
+        try {
+            if (!commandExecutor.isShutdown) {
+                commandExecutor.schedule(object : Runnable {
+                    override fun run() {
+                        startCommandPolling()
                     }
-                })
+                }, delaySeconds, TimeUnit.SECONDS)
             }
-        })
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
     }
 
     private fun buildNotification(): Notification {
@@ -155,63 +204,24 @@ class ScreenShareService : Service() {
     private fun startHeartbeat() {
         if (heartbeatStarted) return
         heartbeatStarted = true
+
         heartbeatExecutor.scheduleWithFixedDelay({
-            if (currentDeviceId == null) return@scheduleWithFixedDelay
+            val deviceId = currentDeviceId ?: return@scheduleWithFixedDelay
             val json = JSONObject().apply {
-                put("device_id", currentDeviceId)
+                put("device_id", deviceId)
                 put("status", "online")
             }
             val body = json.toString().toRequestBody(JSON_MEDIA)
+
             statusClient.newCall(
                 Request.Builder().url("$API_BASE/api/devices/ping").post(body).build()
             ).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {}
-                override fun onResponse(call: Call, response: Response) { response.close() }
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                }
             })
         }, 0, 15, TimeUnit.SECONDS)
     }
 
-    private fun updateStatus(status: String) {
-        val deviceId = currentDeviceId ?: return
-        val json = JSONObject().apply {
-            put("device_id", deviceId)
-            put("status", status)
-        }
-        val body = json.toString().toRequestBody(JSON_MEDIA)
-        statusClient.newCall(
-            Request.Builder().url("$API_BASE/api/devices/status").post(body).build()
-        ).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {}
-            override fun onResponse(call: Call, response: Response) { response.close() }
-        })
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Vynora Service",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
-    }
-
-    override fun onDestroy() {
-        updateStatus("offline")
-        heartbeatStarted = false
-        try { heartbeatExecutor.shutdownNow() } catch (_: Exception) {}
-        try { commandExecutor.shutdownNow() } catch (_: Exception) {}
-        try { webRTCClient?.close() } catch (_: Exception) {}
-        webRTCClient = null
-        super.onDestroy()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    companion object {
-        private const val CHANNEL_ID = "VynoraChannel"
-        private const val NOTIFICATION_ID = 1
-        private val JSON_MEDIA = "application/json".toMediaType()
-    }
-}
+    private fun update

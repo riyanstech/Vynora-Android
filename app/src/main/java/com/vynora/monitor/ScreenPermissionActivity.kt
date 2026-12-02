@@ -12,8 +12,12 @@ class ScreenPermissionActivity : AppCompatActivity() {
 
     private val launcher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
-            // Kirim token izin layar yang BARU ke Service
+            // Ambil DEVICE_ID dari penyimpanan
+            val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
+            val deviceId = prefs.getString("device_id", null)
+            
             val intent = Intent(this, ScreenShareService::class.java).apply {
+                putExtra("DEVICE_ID", deviceId) // <-- KUNCI: Kirim DEVICE_ID
                 putExtra("DATA", result.data)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -22,13 +26,11 @@ class ScreenPermissionActivity : AppCompatActivity() {
                 startService(intent)
             }
         }
-        // Tutup activity ini segera setelah izin diberikan atau dibatalkan
         finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Minta izin tangkapan layar ke sistem Android
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         launcher.launch(mpm.createScreenCaptureIntent())
     }

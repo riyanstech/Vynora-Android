@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatButton
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -82,6 +83,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     startService(intent)
                 }
+                Toast.makeText(this, "Memulai Berbagi Layar...", Toast.LENGTH_SHORT).show()
                 updateUIState("active")
             } else {
                 Toast.makeText(this, "Izin berbagi layar ditolak", Toast.LENGTH_SHORT).show()
@@ -105,7 +107,7 @@ class MainActivity : AppCompatActivity() {
 
         updateUIState(if (deviceId != null) "paired" else "unpaired")
 
-        findViewById<android.widget.Button>(R.id.btn_permission).setOnClickListener {
+        findViewById<AppCompatButton>(R.id.btn_permission).setOnClickListener {
             val perms = mutableListOf(
                 Manifest.permission.CAMERA, 
                 Manifest.permission.RECORD_AUDIO,
@@ -131,29 +133,36 @@ class MainActivity : AppCompatActivity() {
             barcodeLauncher.launch(options)
         }
 
+        // TOMBOL: Aktifkan Latar Belakang
         btnStartBackground.setOnClickListener {
             if (deviceId == null) {
-                Toast.makeText(this, "Scan QR Code terlebih dahulu", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Scan QR Code terlebih dahulu untuk menghubungkan!", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
-            val intent = Intent(this, ScreenShareService::class.java).apply {
-                putExtra("DEVICE_ID", deviceId)
+            try {
+                val intent = Intent(this, ScreenShareService::class.java).apply {
+                    putExtra("DEVICE_ID", deviceId)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(intent)
+                } else {
+                    startService(intent)
+                }
+                Toast.makeText(this, "Menjalankan Mode Latar Belakang...", Toast.LENGTH_SHORT).show()
+                updateUIState("background")
+            } catch (e: Exception) {
+                Toast.makeText(this, "Gagal: ${e.message}", Toast.LENGTH_LONG).show()
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(intent)
-            } else {
-                startService(intent)
-            }
-            updateUIState("background")
         }
 
+        // TOMBOL: Mulai Berbagi Layar
         btnStartShare.setOnClickListener {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "Berikan izin kamera terlebih dahulu", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             if (deviceId == null) {
-                Toast.makeText(this, "Scan QR Code terlebih dahulu", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Scan QR Code terlebih dahulu untuk menghubungkan!", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -191,8 +200,10 @@ class MainActivity : AppCompatActivity() {
                     tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.neon_red))
                     tvStatusDesc.text = "Scan QR Code dari Bot Telegram"
                     tvStatusPill.visibility = android.view.View.GONE
-                    btnStartBackground.isEnabled = false
-                    btnStartShare.isEnabled = false
+                    
+                    // Tetap aktifkan tombol agar user dapat notifikasi error jika diklik
+                    btnStartBackground.isEnabled = true 
+                    btnStartShare.isEnabled = true
                 }
                 "paired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
@@ -202,6 +213,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.text_main))
                     tvStatusDesc.text = "Pilih mode pemantauan di bawah"
                     tvStatusPill.visibility = android.view.View.GONE
+                    
                     btnStartBackground.isEnabled = true
                     btnStartShare.isEnabled = true
                 }
@@ -214,6 +226,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatusDesc.text = "ADB Shell & Terminal siap digunakan"
                     tvStatusPill.visibility = android.view.View.VISIBLE
                     tvStatusPill.text = "● Online"
+                    
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = true
                 }
@@ -226,6 +239,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatusDesc.text = "Layar HP target sedang dipantau"
                     tvStatusPill.visibility = android.view.View.VISIBLE
                     tvStatusPill.text = "● Online"
+                    
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = false
                 }

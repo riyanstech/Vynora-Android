@@ -1,23 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Background & Surface -->
-    <color name="bg_main">#050A14</color>
-    <color name="surface_dark">#0F172A</color>
-    <color name="stroke_dark">#1E293B</color>
-
-    <!-- Teks -->
+    <color name="bg_main">#030712</color>
+    <color name="surface_dark">#0B1528</color> <!-- Warna Card -->
+    <color name="surface_icon_bg">#13203F</color> <!-- Background kotak ikon -->
+    <color name="stroke_dark">#1E3A8A</color>
+    
     <color name="text_main">#FFFFFF</color>
-    <color name="text_secondary">#94A3B8</color>
+    <color name="text_secondary">#8B9DC3</color>
+    
+    <!-- Aksen Neon -->
+    <color name="neon_blue">#0066FF</color>
+    <color name="neon_cyan">#00F0FF</color>
+    <color name="neon_green">#00FF88</color>
+    <color name="neon_red">#FF3366</color>
 
-    <!-- Aksen Neon (Pengganti warna lama) -->
-    <color name="primary">#007BFF</color> <!-- Ditambahkan kembali agar tidak error -->
-    <color name="neon_blue">#007BFF</color>
-    <color name="neon_blue_light">#38BDF8</color>
-    <color name="neon_green">#10B981</color>
-    <color name="neon_red">#EF4444</color>
-
-    <!-- Warna Status (Transparan Gelap) -->
-    <color name="status_red_bg">#1F1215</color>
-    <color name="status_blue_bg">#0F172A</color>
-    <color name="status_green_bg">#06231A</color>
+    <!-- Background Status -->
+    <color name="status_red_bg">#1A0B10</color>
+    <color name="status_green_bg">#0A1A14</color>
+    <color name="status_blue_bg">#0A1128</color>
 </resources>

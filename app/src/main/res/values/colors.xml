@@ -9,7 +9,8 @@
     <color name="text_main">#FFFFFF</color>
     <color name="text_secondary">#94A3B8</color>
 
-    <!-- Aksen Neon -->
+    <!-- Aksen Neon (Pengganti warna lama) -->
+    <color name="primary">#007BFF</color> <!-- Ditambahkan kembali agar tidak error -->
     <color name="neon_blue">#007BFF</color>
     <color name="neon_blue_light">#38BDF8</color>
     <color name="neon_green">#10B981</color>

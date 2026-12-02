@@ -52,12 +52,7 @@ class ScreenShareService : Service() {
                 intent?.getParcelableExtra("DATA")
             }
 
-            if (currentDeviceId == null) {
-                stopSelf()
-                return START_NOT_STICKY
-            }
-
-            // --- PENGAMAN ANDROID 14: TRY-CATCH PADA START FOREGROUND ---
+            // KUNCI 1: WAJIB startForeground DI PALING ATAS SEBELUM CEK LAINNYA
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val type = if (screenIntent != null) {
@@ -71,12 +66,15 @@ class ScreenShareService : Service() {
                 }
             } catch (e: Exception) {
                 Log.e("VYNORA_SERVICE", "Gagal startForeground: ${e.message}")
-                // Jika gagal karena Android 14, kita coba paksa tanpa tipe (fallback terakhir)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     startForeground(NOTIFICATION_ID, notification)
                 }
             }
-            // -----------------------------------------------------------
+
+            if (currentDeviceId == null) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
 
             if (!heartbeatStarted) {
                 updateStatus("online")
@@ -84,12 +82,16 @@ class ScreenShareService : Service() {
                 startCommandPolling()
             }
 
+            // KUNCI 2: Jika ada izin layar baru, hancurkan WebRTC lama dan buat baru
             if (screenIntent != null) {
                 if (webRTCClient == null) {
                     webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
                     webRTCClient?.startStreaming(screenIntent)
                 } else {
-                    webRTCClient?.updateScreenIntent(screenIntent)
+                    // Recreate untuk menghindari "MediaProjection Token Expired" di Android 14
+                    webRTCClient?.close()
+                    webRTCClient = WebRTCClient(this, currentDeviceId!!, screenIntent)
+                    webRTCClient?.startStreaming(screenIntent)
                 }
             }
         } catch (e: Exception) {

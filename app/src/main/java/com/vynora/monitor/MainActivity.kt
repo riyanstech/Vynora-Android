@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var imgStatusIcon: ImageView
     private lateinit var tvStatusTitle: MaterialTextView
     private lateinit var tvStatusDesc: MaterialTextView
+    private lateinit var tvStatusPill: TextView
     private lateinit var btnStartShare: MaterialButton
     private lateinit var btnStartBackground: MaterialButton
 
@@ -65,7 +67,6 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(this, "Beberapa izin standar ditolak.", Toast.LENGTH_LONG).show()
             }
-            // Selalu buka menu setelan rahasia Android setelah meminta izin standar
             cekIzinTersembunyi()
         }
 
@@ -95,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         imgStatusIcon = findViewById(R.id.img_status_icon)
         tvStatusTitle = findViewById(R.id.tv_status_title)
         tvStatusDesc = findViewById(R.id.tv_status_desc)
+        tvStatusPill = findViewById(R.id.tv_status_pill)
         btnStartShare = findViewById(R.id.btn_start_share)
         btnStartBackground = findViewById(R.id.btn_start_background)
 
@@ -129,7 +131,6 @@ class MainActivity : AppCompatActivity() {
             barcodeLauncher.launch(options)
         }
 
-        // TOMBOL 1: Aktifkan Latar Belakang
         btnStartBackground.setOnClickListener {
             if (deviceId == null) {
                 Toast.makeText(this, "Scan QR Code terlebih dahulu", Toast.LENGTH_SHORT).show()
@@ -146,7 +147,6 @@ class MainActivity : AppCompatActivity() {
             updateUIState("background")
         }
 
-        // TOMBOL 2: Mulai Berbagi Layar
         btnStartShare.setOnClickListener {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(this, "Berikan izin kamera terlebih dahulu", Toast.LENGTH_SHORT).show()
@@ -161,25 +161,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // FUNGSI MEMBUKA PENGATURAN IZIN TERSEMBUNYI (Overlay & All Files)
     private fun cekIzinTersembunyi() {
-        // 1. Izin File Manager (Android 11+)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (!Environment.isExternalStorageManager()) {
                 Toast.makeText(this, "LANGKAH 1: Mohon izinkan 'Akses semua file'", Toast.LENGTH_LONG).show()
                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
                 intent.data = Uri.parse("package:$packageName")
                 startActivity(intent)
-                return // Tunggu user kembali
+                return
             }
         }
         
-        // 2. Izin Overlay (Buka aplikasi dari latar belakang)
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "LANGKAH 2: Mohon izinkan 'Tampil di atas aplikasi lain'", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             startActivity(intent)
-            return // Tunggu user kembali
+            return
         }
     }
 
@@ -188,37 +185,47 @@ class MainActivity : AppCompatActivity() {
             when (state) {
                 "unpaired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_red_bg))
-                    imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
-                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_red))
+                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.neon_red)
+                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.neon_red))
                     tvStatusTitle.text = "Belum Terhubung"
+                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.neon_red))
                     tvStatusDesc.text = "Scan QR Code dari Bot Telegram"
+                    tvStatusPill.visibility = android.view.View.GONE
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = false
                 }
                 "paired" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_blue_bg))
-                    imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
-                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_blue))
+                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.neon_blue)
+                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.neon_blue))
                     tvStatusTitle.text = "Siap Digunakan"
-                    tvStatusDesc.text = "Pilih mode pemantauan di bawah ini"
+                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.text_main))
+                    tvStatusDesc.text = "Pilih mode pemantauan di bawah"
+                    tvStatusPill.visibility = android.view.View.GONE
                     btnStartBackground.isEnabled = true
                     btnStartShare.isEnabled = true
                 }
                 "background" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))
-                    imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
-                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_green))
-                    tvStatusTitle.text = "Mode Latar Belakang"
+                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.neon_green)
+                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.neon_green))
+                    tvStatusTitle.text = "Latar Belakang Aktif"
+                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.text_main))
                     tvStatusDesc.text = "ADB Shell & Terminal siap digunakan"
+                    tvStatusPill.visibility = android.view.View.VISIBLE
+                    tvStatusPill.text = "● Online"
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = true
                 }
                 "active" -> {
                     cardStatus.setCardBackgroundColor(ContextCompat.getColor(this, R.color.status_green_bg))
-                    imgStatusIcon.setImageResource(R.drawable.ic_check_circle)
-                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.status_green))
+                    cardStatus.strokeColor = ContextCompat.getColor(this, R.color.neon_green)
+                    imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.neon_green))
                     tvStatusTitle.text = "Aktif Berbagi"
+                    tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.text_main))
                     tvStatusDesc.text = "Layar HP target sedang dipantau"
+                    tvStatusPill.visibility = android.view.View.VISIBLE
+                    tvStatusPill.text = "● Online"
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = false
                 }

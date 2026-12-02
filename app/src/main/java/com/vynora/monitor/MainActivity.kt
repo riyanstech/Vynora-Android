@@ -105,7 +105,7 @@ class MainActivity : AppCompatActivity() {
 
         updateUIState(if (deviceId != null) "paired" else "unpaired")
 
-        findViewById<MaterialButton>(R.id.btn_permission).setOnClickListener {
+        findViewById<android.widget.Button>(R.id.btn_permission).setOnClickListener {
             val perms = mutableListOf(
                 Manifest.permission.CAMERA, 
                 Manifest.permission.RECORD_AUDIO,

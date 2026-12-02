@@ -8,7 +8,6 @@ import android.media.projection.MediaProjection
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import okhttp3.Call
 import okhttp3.Callback
@@ -75,19 +74,19 @@ class WebRTCClient(
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private var peerConnectionFactory: PeerConnectionFactory? = null
 
-    // ===== State capturer LAYAR (dapat di-pause tanpa dimatikan) =====
+    // ===== State capturer LAYAR =====
     private var screenCapturer: VideoCapturer? = null
     private var screenVideoSource: VideoSource? = null
     private var screenSurfaceTextureHelper: SurfaceTextureHelper? = null
     @Volatile private var isScreenCapturerRunning = false
     @Volatile private var screenCapturerGeneration = 0
 
-    // ===== State capturer KAMERA (dispose saat pindah mode) =====
+    // ===== State capturer KAMERA =====
     private var cameraCapturer: VideoCapturer? = null
     private var cameraVideoSource: VideoSource? = null
     private var cameraSurfaceTextureHelper: SurfaceTextureHelper? = null
 
-    // ===== Referensi aktif saat ini (menunjuk ke screen ATAU camera) =====
+    // ===== Referensi aktif =====
     private var videoCapturer: VideoCapturer? = null
     private var videoSource: VideoSource? = null
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
@@ -100,12 +99,6 @@ class WebRTCClient(
     @Volatile private var isSwitching = false
     private var answerExecutor: ScheduledExecutorService? = null
     private var iceExecutor: ScheduledExecutorService? = null
-
-    private fun showToast(msg: String) {
-        Handler(Looper.getMainLooper()).post {
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        }
-    }
 
     private fun postMain(block: () -> Unit) {
         Handler(Looper.getMainLooper()).post(block)
@@ -151,7 +144,6 @@ class WebRTCClient(
                 startCapturerForMode(ShareMode.SCREEN)
                 createNewConnection(withDelay = true)
                 updateDeviceSource(ShareMode.SCREEN)
-                showToast("Beralih ke Layar")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to switch to screen via new intent", e)
             } finally {
@@ -186,7 +178,6 @@ class WebRTCClient(
 
     private fun disposeScreenCapturer() {
         screenCapturerGeneration++
-
         val capturer = screenCapturer
         val source = screenVideoSource
         val helper = screenSurfaceTextureHelper
@@ -248,9 +239,6 @@ class WebRTCClient(
         val factory = peerConnectionFactory ?: throw IllegalStateException("PeerConnectionFactory belum siap")
         val egl = eglBase ?: throw IllegalStateException("EglBase belum siap")
 
-        // KUNCI: Setiap capturer punya SurfaceTextureHelper-nya SENDIRI.
-        // Tanpa ini, Camera2Capturer akan crash di background saat startListening
-        // karena helper masih dipakai screen capturer yang di-pause.
         val newHelper = SurfaceTextureHelper.create(
             if (mode == ShareMode.SCREEN) "VynoraScreenCaptureThread" else "VynoraCameraCaptureThread",
             egl.eglBaseContext
@@ -266,14 +254,10 @@ class WebRTCClient(
                     val myGeneration = ++screenCapturerGeneration
                     ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {
                         override fun onStop() {
-                            if (myGeneration != screenCapturerGeneration) {
-                                Log.d(TAG, "onStop dari capturer lama (gen $myGeneration), diabaikan")
-                                return
-                            }
+                            if (myGeneration != screenCapturerGeneration) return
                             Log.d(TAG, "MediaProjection dihentikan secara eksternal")
                             postMain {
                                 disposeScreenCapturer()
-                                showToast("Berbagi layar dihentikan dari sistem")
                             }
                         }
                     })
@@ -334,10 +318,6 @@ class WebRTCClient(
         }
     }
 
-    /**
-     * Kembalikan screen capturer (yang sedang di-pause) ke state aktif.
-     * Return true jika berhasil, false jika sesi layar sudah hilang dan butuh intent baru.
-     */
     private fun restoreScreenCapturer(): Boolean {
         val capturer = screenCapturer ?: return false
         val source = screenVideoSource ?: return false
@@ -370,39 +350,28 @@ class WebRTCClient(
         postMain {
             try {
                 if (mode == ShareMode.CAMERA_FRONT || mode == ShareMode.CAMERA_BACK) {
-                    // ===== PINDAH KE KAMERA =====
                     if (currentMode == ShareMode.SCREEN) {
-                        // KUNCI: JANGAN stopCapture() pada screen.
-                        // MediaProjection single-use; stop = mati permanen.
-                        // Screen capturer tetap berjalan di background; frame-nya dibuang.
                         videoCapturer = null
                         videoSource = null
                         surfaceTextureHelper = null
                     } else {
-                        // Kamera ke kamera: dispose yang lama
                         disposeCameraCapturer()
                     }
-
                     startCapturerForMode(mode)
                     createNewConnection(withDelay = false)
                     updateDeviceSource(mode)
-                    showToast("Beralih ke ${labelFor(mode)}")
                     isSwitching = false
 
                 } else {
-                    // ===== PINDAH KE LAYAR =====
                     disposeCameraCapturer()
 
                     if (restoreScreenCapturer()) {
                         createNewConnection(withDelay = false)
                         updateDeviceSource(ShareMode.SCREEN)
-                        showToast("Beralih ke Layar (Tanpa Pop-up)")
                     } else {
-                        // Sesi layar hilang (misal user tap Stop di notifikasi)
                         val intent = Intent(context, ScreenPermissionActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(intent)
-                        showToast("Meminta izin layar baru...")
                     }
                     isSwitching = false
                 }
@@ -413,9 +382,6 @@ class WebRTCClient(
                     if (restoreScreenCapturer()) {
                         createNewConnection(withDelay = false)
                         updateDeviceSource(ShareMode.SCREEN)
-                        showToast("Kamera gagal, kembali ke Layar")
-                    } else {
-                        showToast("Kamera gagal dan sesi layar hilang")
                     }
                 } catch (e2: Exception) {
                     Log.e(TAG, "Fallback gagal", e2)
@@ -423,12 +389,6 @@ class WebRTCClient(
                 isSwitching = false
             }
         }
-    }
-
-    private fun labelFor(mode: ShareMode) = when (mode) {
-        ShareMode.SCREEN -> "Layar"
-        ShareMode.CAMERA_FRONT -> "Kamera Depan"
-        ShareMode.CAMERA_BACK -> "Kamera Belakang"
     }
 
     // ============ POLLING ============

@@ -75,11 +75,17 @@ class WebRTCClient(
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private var peerConnectionFactory: PeerConnectionFactory? = null
 
+    // Capturer yang SEDANG aktif (bisa screen atau camera)
     private var videoCapturer: VideoCapturer? = null
     private var videoSource: VideoSource? = null
 
+    // Sesi layar yang DIPERTAHANKAN agar MediaProjection tidak mati saat pindah ke kamera
     private var screenCapturer: VideoCapturer? = null
     private var screenVideoSource: VideoSource? = null
+    @Volatile private var isScreenCapturerRunning = false
+
+    // Generation counter untuk membedakan callback onStop dari capturer lama vs baru
+    @Volatile private var screenCapturerGeneration = 0
 
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var eglBase: EglBase? = null
@@ -134,7 +140,8 @@ class WebRTCClient(
         this.screenCaptureIntent = newIntent
         postMain {
             try {
-                if (currentMode != ShareMode.SCREEN) {
+                // Bersihkan kamera dulu jika sedang di mode kamera
+                if (currentMode != ShareMode.SCREEN && videoCapturer != null && videoCapturer !== screenCapturer) {
                     try { videoCapturer?.stopCapture() } catch (_: Exception) {}
                     try { videoCapturer?.dispose() } catch (_: Exception) {}
                     videoCapturer = null
@@ -177,33 +184,39 @@ class WebRTCClient(
     }
 
     private fun disposeScreenCapturer() {
+        // Invalidate semua callback onStop yang masih pending untuk capturer ini
+        screenCapturerGeneration++
+
         val capturer = screenCapturer
         val source = screenVideoSource
 
         if (videoCapturer === capturer) videoCapturer = null
         if (videoSource === source) videoSource = null
 
+        screenCapturer = null
+        screenVideoSource = null
+        isScreenCapturerRunning = false
+
         try { capturer?.stopCapture() } catch (_: Exception) {}
         try { capturer?.dispose() } catch (_: Exception) {}
-        screenCapturer = null
-
         try { source?.dispose() } catch (_: Exception) {}
-        screenVideoSource = null
     }
 
     private fun disposeAllCapturers() {
         val currentCapturer = videoCapturer
         val currentSource = videoSource
-        val currentIsScreen = currentCapturer != null && currentCapturer === screenCapturer
-
-        if (!currentIsScreen) {
-            try { currentCapturer?.stopCapture() } catch (_: Exception) {}
-            try { currentCapturer?.dispose() } catch (_: Exception) {}
-            try { currentSource?.dispose() } catch (_: Exception) {}
-        }
-
         videoCapturer = null
         videoSource = null
+
+        // Dispose non-screen capturer (camera) jika ada
+        if (currentCapturer != null && currentCapturer !== screenCapturer) {
+            try { currentCapturer.stopCapture() } catch (_: Exception) {}
+            try { currentCapturer.dispose() } catch (_: Exception) {}
+        }
+        if (currentSource != null && currentSource !== screenVideoSource) {
+            try { currentSource.dispose() } catch (_: Exception) {}
+        }
+
         disposeScreenCapturer()
     }
 
@@ -227,9 +240,14 @@ class WebRTCClient(
             videoCapturer = when (mode) {
                 ShareMode.SCREEN -> {
                     val intent = screenCaptureIntent ?: throw IllegalStateException("Intent screen null")
+                    val myGeneration = ++screenCapturerGeneration
                     ScreenCapturerAndroid(intent, object : MediaProjection.Callback() {
                         override fun onStop() {
-                            Log.d(TAG, "MediaProjection dihentikan oleh sistem")
+                            if (myGeneration != screenCapturerGeneration) {
+                                Log.d(TAG, "onStop dari capturer lama (generation $myGeneration), diabaikan")
+                                return
+                            }
+                            Log.d(TAG, "MediaProjection dihentikan secara eksternal")
                             disposeScreenCapturer()
                             showToast("Berbagi layar dihentikan dari sistem")
                         }
@@ -262,6 +280,7 @@ class WebRTCClient(
 
                     screenCapturer = videoCapturer
                     screenVideoSource = videoSource
+                    isScreenCapturerRunning = true
                 }
                 else -> videoCapturer?.startCapture(1280, 720, 30)
             }
@@ -270,15 +289,13 @@ class WebRTCClient(
             try { videoCapturer?.stopCapture() } catch (_: Exception) {}
             try { videoCapturer?.dispose() } catch (_: Exception) {}
             videoCapturer = null
-
             try { videoSource?.dispose() } catch (_: Exception) {}
             videoSource = null
-
             if (mode == ShareMode.SCREEN) {
                 screenCapturer = null
                 screenVideoSource = null
+                isScreenCapturerRunning = false
             }
-
             throw e
         }
     }
@@ -290,9 +307,15 @@ class WebRTCClient(
         postMain {
             try {
                 if (mode == ShareMode.CAMERA_FRONT || mode == ShareMode.CAMERA_BACK) {
+                    // --- PINDAH KE KAMERA ---
+                    // KUNCI: JANGAN panggil screenCapturer?.stopCapture()
+                    // karena itu akan mematikan MediaProjection & memicu onStop callback
                     if (currentMode == ShareMode.SCREEN) {
-                        try { screenCapturer?.stopCapture() } catch (_: Exception) {}
+                        // Capturer layar TETAP BERJALAN di latar belakang
+                        // Frames-nya akan dibuang karena tidak ada track yang mengonsumsi
+                        Log.d(TAG, "Pause layar (capturer tetap berjalan), beralih ke kamera")
                     } else {
+                        // Kamera ke kamera: matikan yang lama
                         try { videoCapturer?.stopCapture() } catch (_: Exception) {}
                         try { videoCapturer?.dispose() } catch (_: Exception) {}
                         try { videoSource?.dispose() } catch (_: Exception) {}
@@ -307,33 +330,45 @@ class WebRTCClient(
                     isSwitching = false
 
                 } else {
-                    try { videoCapturer?.stopCapture() } catch (_: Exception) {}
-                    try { videoCapturer?.dispose() } catch (_: Exception) {}
-                    try { videoSource?.dispose() } catch (_: Exception) {}
+                    // --- PINDAH KE LAYAR ---
+                    // Matikan kamera
+                    if (videoCapturer != null && videoCapturer !== screenCapturer) {
+                        try { videoCapturer?.stopCapture() } catch (_: Exception) {}
+                        try { videoCapturer?.dispose() } catch (_: Exception) {}
+                        try { videoSource?.dispose() } catch (_: Exception) {}
+                    }
                     videoCapturer = null
                     videoSource = null
 
+                    // Reuse sesi layar yang masih berjalan
                     if (screenCapturer != null && screenVideoSource != null) {
                         videoCapturer = screenCapturer
                         videoSource = screenVideoSource
                         currentMode = ShareMode.SCREEN
 
-                        val dm = context.resources.displayMetrics
-                        val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
-                        val scale = if (maxDim > 1920) 1920f / maxDim else 1f
-                        val w = ((dm.widthPixels * scale).toInt() / 2) * 2
-                        val h = ((dm.heightPixels * scale).toInt() / 2) * 2
-                        videoCapturer?.startCapture(w, h, 30)
+                        // KUNCI: JANGAN panggil startCapture() jika sudah running
+                        // (ScreenCapturerAndroid akan throw / membuat VirtualDisplay duplikat)
+                        if (!isScreenCapturerRunning) {
+                            val dm = context.resources.displayMetrics
+                            val maxDim = maxOf(dm.widthPixels, dm.heightPixels)
+                            val scale = if (maxDim > 1920) 1920f / maxDim else 1f
+                            val w = ((dm.widthPixels * scale).toInt() / 2) * 2
+                            val h = ((dm.heightPixels * scale).toInt() / 2) * 2
+                            videoCapturer?.startCapture(w, h, 30)
+                            isScreenCapturerRunning = true
+                        }
 
                         createNewConnection(withDelay = false)
                         updateDeviceSource(ShareMode.SCREEN)
                         showToast("Beralih ke Layar (Tanpa Pop-up)")
                         isSwitching = false
                     } else {
-                        startCapturerForMode(ShareMode.SCREEN)
-                        createNewConnection(withDelay = false)
-                        updateDeviceSource(ShareMode.SCREEN)
-                        showToast("Beralih ke Layar")
+                        // Sesi layar hilang (misal user menekan Stop di notifikasi)
+                        // Minta izin baru lewat activity
+                        val intent = Intent(context, ScreenPermissionActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                        showToast("Meminta izin layar baru...")
                         isSwitching = false
                     }
                 }

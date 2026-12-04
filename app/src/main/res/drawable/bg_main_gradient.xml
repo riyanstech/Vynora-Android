@@ -1,18 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Layer 1: Base deep color -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#030712" /> <!-- Biru sangat gelap -->
+            <solid android:color="#030712" />
         </shape>
     </item>
-    <!-- Efek Glow Biru di bagian atas -->
+
+    <!-- Layer 2: Top blue glow (linear, dari atas ke bawah) -->
     <item>
         <shape android:shape="rectangle">
             <gradient
                 android:angle="270"
-                android:endColor="#00030712"
                 android:startColor="#330066FF"
+                android:centerColor="#0F0066FF"
+                android:endColor="#00030712"
                 android:type="linear" />
         </shape>
     </item>
+
+    <!-- Layer 3: Bottom-right cyan glow (radial, subtle depth) -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:type="radial"
+                android:gradientRadius="520dp"
+                android:centerX="0.9"
+                android:centerY="1.0"
+                android:startColor="#1000F0FF"
+                android:endColor="#0000F0FF" />
+        </shape>
+    </item>
+
 </layer-list>

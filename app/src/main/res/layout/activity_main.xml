@@ -4,73 +4,82 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_main_gradient"
-    android:fillViewport="true">
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingHorizontal="20dp"
+        android:paddingTop="20dp"
+        android:paddingBottom="32dp">
 
-        <!-- HEADER: Logo V dan Teks -->
+        <!-- =====================================================
+             HEADER: Logo + Brand
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:layout_marginBottom="32dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="28dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageView
-                android:layout_width="64dp"
-                android:layout_height="64dp"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:contentDescription="Vynora Logo"
                 android:src="@drawable/ic_vynora_logo" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
+                android:layout_marginStart="14dp"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-condensed"
-                    android:letterSpacing="0.1"
+                    android:letterSpacing="0.12"
                     android:text="VYNORA"
-                    android:textColor="#FFFFFF"
-                    android:textSize="28sp"
+                    android:textColor="@color/text_main"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-condensed"
-                    android:letterSpacing="0.15"
+                    android:letterSpacing="0.18"
                     android:text="SHADOW"
-                    android:textColor="#00A3FF"
-                    android:textSize="24sp"
+                    android:textColor="@color/neon_cyan"
+                    android:textSize="20sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
+                    android:layout_marginTop="4dp"
                     android:fontFamily="sans-serif"
+                    android:letterSpacing="0.03"
                     android:text="Monitor · Protect · Control"
-                    android:textColor="#8B9DC3"
-                    android:textSize="12sp" />
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- STATUS CARD (Neon Border) -->
+        <!-- =====================================================
+             STATUS CARD (Neon Border)
+             ===================================================== -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="32dp"
+            android:layout_marginBottom="28dp"
             app:cardBackgroundColor="@color/status_red_bg"
-            app:cardCornerRadius="16dp"
+            app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeColor="@color/neon_red"
             app:strokeWidth="1.5dp">
@@ -80,22 +89,27 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="20dp">
+                android:padding="18dp">
 
-                <!-- Ikon Shield -->
-                <ImageView
-                    android:id="@+id/img_status_icon"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:background="@drawable/bg_pill_green"
-                    android:padding="12dp"
-                    android:src="@drawable/ic_shield"
-                    app:tint="@color/neon_red" />
+                <FrameLayout
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:background="@drawable/bg_icon_pill">
+
+                    <ImageView
+                        android:id="@+id/img_status_icon"
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="Status Shield"
+                        android:src="@drawable/ic_shield"
+                        app:tint="@color/neon_red" />
+                </FrameLayout>
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
+                    android:layout_marginStart="14dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -104,9 +118,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-condensed"
+                        android:letterSpacing="0.02"
                         android:text="Belum Terhubung"
                         android:textColor="@color/neon_red"
-                        android:textSize="20sp"
+                        android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -115,59 +130,70 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:fontFamily="sans-serif"
+                        android:lineSpacingExtra="2dp"
                         android:text="Scan QR Code dari Bot Telegram"
-                        android:textColor="#8B9DC3"
-                        android:textSize="13sp" />
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/tv_status_pill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="10dp"
                         android:background="@drawable/bg_pill_green"
                         android:fontFamily="sans-serif-medium"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="4dp"
+                        android:letterSpacing="0.05"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="3dp"
                         android:text="● Offline"
                         android:textColor="@color/neon_green"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Garis Detak Jantung -->
                 <ImageView
-                    android:layout_width="60dp"
-                    android:layout_height="24dp"
-                    android:src="@drawable/ic_pulse_line" />
+                    android:layout_width="52dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="Pulse indicator"
+                    android:src="@drawable/ic_pulse_line"
+                    app:tint="@color/neon_cyan" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- SECTION TITLE -->
+        <!-- =====================================================
+             SECTION TITLE: FITUR UTAMA
+             ===================================================== -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-condensed"
+            android:letterSpacing="0.02"
             android:text="Fitur Utama"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
+            android:textColor="@color/text_main"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="14dp"
             android:fontFamily="sans-serif"
+            android:letterSpacing="0.01"
             android:text="Kelola fitur pemantauan dengan mudah"
-            android:textColor="#8B9DC3"
-            android:textSize="13sp" />
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
-        <!-- CARD 1: IZIN -->
+        <!-- =====================================================
+             CARD 1: IZIN AKSES
+             ===================================================== -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="12dp"
             app:cardBackgroundColor="@color/surface_dark"
-            app:cardCornerRadius="16dp"
+            app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeColor="@color/stroke_dark"
             app:strokeWidth="1dp">
@@ -176,7 +202,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -184,22 +210,24 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
-                        android:background="@drawable/bg_card_dark"
-                        android:gravity="center">
+                    <FrameLayout
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:background="@drawable/bg_icon_container">
+
                         <ImageView
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="Izin Kamera"
                             android:src="@drawable/ic_camera"
-                            app:tint="#00A3FF" />
-                    </LinearLayout>
+                            app:tint="@color/neon_blue_light" />
+                    </FrameLayout>
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -207,50 +235,57 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-condensed"
+                            android:letterSpacing="0.01"
                             android:text="1. Izin Akses Perangkat"
-                            android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textColor="@color/text_main"
+                            android:textSize="16sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="3dp"
                             android:fontFamily="sans-serif"
+                            android:lineSpacingExtra="2dp"
                             android:text="Aplikasi membutuhkan izin kamera, mikrofon, file, dan notifikasi."
-                            android:textColor="#8B9DC3"
-                            android:textSize="13sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
                     </LinearLayout>
-                    
+
                     <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="Selengkapnya"
                         android:src="@drawable/ic_arrow_right"
-                        app:tint="#8B9DC3" />
+                        app:tint="@color/text_tertiary" />
                 </LinearLayout>
 
-                <!-- Tombol Biru Gradien -->
                 <androidx.appcompat.widget.AppCompatButton
                     android:id="@+id/btn_permission"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="14dp"
                     android:background="@drawable/bg_btn_blue_gradient"
                     android:fontFamily="sans-serif-condensed"
+                    android:letterSpacing="0.04"
+                    android:stateListAnimator="@null"
                     android:text="Berikan Izin"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textColor="@color/text_main"
+                    android:textSize="15sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- CARD 2: PAIRING -->
+        <!-- =====================================================
+             CARD 2: PAIRING
+             ===================================================== -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="24dp"
+            android:layout_marginBottom="28dp"
             app:cardBackgroundColor="@color/surface_dark"
-            app:cardCornerRadius="16dp"
+            app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeColor="@color/stroke_dark"
             app:strokeWidth="1dp">
@@ -259,7 +294,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -267,22 +302,24 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
-                        android:background="@drawable/bg_card_dark"
-                        android:gravity="center">
+                    <FrameLayout
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:background="@drawable/bg_icon_container">
+
                         <ImageView
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="QR Code"
                             android:src="@drawable/ic_qr_code"
-                            app:tint="#00A3FF" />
-                    </LinearLayout>
+                            app:tint="@color/neon_blue_light" />
+                    </FrameLayout>
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="14dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -290,74 +327,87 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-condensed"
+                            android:letterSpacing="0.01"
                             android:text="2. Hubungkan ke Orang Tua"
-                            android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textColor="@color/text_main"
+                            android:textSize="16sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="3dp"
                             android:fontFamily="sans-serif"
+                            android:lineSpacingExtra="2dp"
                             android:text="Scan QR Code dari Bot Telegram untuk terhubung."
-                            android:textColor="#8B9DC3"
-                            android:textSize="13sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
                     </LinearLayout>
-                    
+
                     <ImageView
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="Selengkapnya"
                         android:src="@drawable/ic_arrow_right"
-                        app:tint="#8B9DC3" />
+                        app:tint="@color/text_tertiary" />
                 </LinearLayout>
 
-                <!-- Tombol Outline Menyala -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_scan"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="14dp"
                     android:fontFamily="sans-serif-condensed"
+                    android:letterSpacing="0.03"
                     android:text="Scan QR Code"
-                    android:textColor="#00F0FF"
-                    android:textSize="16sp"
+                    android:textColor="@color/neon_cyan"
+                    android:textSize="15sp"
                     android:textStyle="bold"
                     app:cornerRadius="12dp"
                     app:icon="@drawable/ic_qr_code"
-                    app:iconTint="#00F0FF"
-                    app:strokeColor="#00A3FF"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconTint="@color/neon_cyan"
+                    app:strokeColor="@color/neon_blue"
                     app:strokeWidth="1.5dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- SECTION TITLE: MODE -->
+        <!-- =====================================================
+             SECTION TITLE: MODE PEMANTAUAN
+             ===================================================== -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-condensed"
+            android:letterSpacing="0.02"
             android:text="Mode Pemantauan"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
+            android:textColor="@color/text_main"
+            android:textSize="20sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="14dp"
             android:fontFamily="sans-serif"
+            android:letterSpacing="0.01"
             android:text="Aktifkan pemantauan di latar belakang"
-            android:textColor="#8B9DC3"
-            android:textSize="13sp" />
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
-        <!-- CARD 3: MODE -->
+        <!-- =====================================================
+             CARD 3: MODE PEMANTAUAN
+             ===================================================== -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="32dp"
             app:cardBackgroundColor="@color/surface_dark"
-            app:cardCornerRadius="16dp"
+            app:cardCornerRadius="18dp"
             app:cardElevation="0dp"
             app:strokeColor="@color/stroke_dark"
             app:strokeWidth="1dp">
@@ -366,7 +416,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="20dp">
+                android:padding="18dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -374,108 +424,127 @@
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
-                    <LinearLayout
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
-                        android:background="@drawable/bg_card_dark"
-                        android:gravity="center">
+                    <FrameLayout
+                        android:layout_width="52dp"
+                        android:layout_height="52dp"
+                        android:background="@drawable/bg_icon_container">
+
                         <ImageView
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="Mode Pemantauan"
                             android:src="@drawable/ic_play_circle"
-                            app:tint="#00A3FF" />
-                    </LinearLayout>
+                            app:tint="@color/neon_blue_light" />
+                    </FrameLayout>
 
                     <LinearLayout
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="16dp"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
                         android:orientation="vertical">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif-condensed"
+                            android:letterSpacing="0.01"
                             android:text="Pilih Mode Pemantauan"
-                            android:textColor="#FFFFFF"
-                            android:textSize="18sp"
+                            android:textColor="@color/text_main"
+                            android:textSize="16sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
+                            android:layout_marginTop="3dp"
                             android:fontFamily="sans-serif"
+                            android:lineSpacingExtra="2dp"
                             android:text="Aktifkan pemantauan layar atau latar belakang."
-                            android:textColor="#8B9DC3"
-                            android:textSize="13sp" />
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- Tombol Latar Belakang -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_start_background"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:layout_marginTop="16dp"
+                    android:layout_marginTop="14dp"
                     android:enabled="false"
                     android:fontFamily="sans-serif-condensed"
+                    android:letterSpacing="0.03"
                     android:text="Aktifkan Latar Belakang"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textColor="@color/text_main"
+                    android:textSize="15sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/surface_icon_bg"
                     app:cornerRadius="12dp"
                     app:icon="@drawable/ic_shield"
-                    app:iconTint="#00FF88"
-                    app:strokeColor="#00FF88"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconTint="@color/neon_green"
+                    app:strokeColor="@color/neon_green"
                     app:strokeWidth="1.5dp" />
 
-                <!-- Tombol Berbagi Layar -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_start_share"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:enabled="false"
                     android:fontFamily="sans-serif-condensed"
+                    android:letterSpacing="0.03"
                     android:text="Mulai Berbagi Layar"
-                    android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textColor="@color/text_main"
+                    android:textSize="15sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/surface_icon_bg"
                     app:cornerRadius="12dp"
                     app:icon="@drawable/ic_play_circle"
-                    app:iconTint="#00A3FF"
-                    app:strokeColor="#0066FF"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconTint="@color/neon_blue_light"
+                    app:strokeColor="@color/neon_blue"
                     app:strokeWidth="1.5dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- FOOTER -->
+        <!-- =====================================================
+             FOOTER
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="32dp"
+            android:layout_marginBottom="16dp"
             android:gravity="center"
             android:orientation="vertical">
+
+            <View
+                android:layout_width="48dp"
+                android:layout_height="1dp"
+                android:layout_marginBottom="14dp"
+                android:background="@color/stroke_dark" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="sans-serif-condensed"
-                android:letterSpacing="0.2"
+                android:letterSpacing="0.22"
                 android:text="VYNORA SHADOW"
-                android:textColor="#00A3FF"
-                android:textSize="16sp"
+                android:textColor="@color/neon_blue_light"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
                 android:fontFamily="sans-serif"
+                android:letterSpacing="0.02"
                 android:text="Keamanan Digital untuk Keluarga Anda"
-                android:textColor="#8B9DC3"
+                android:textColor="@color/text_tertiary"
                 android:textSize="11sp" />
         </LinearLayout>
 

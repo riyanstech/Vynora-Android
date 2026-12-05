@@ -24,7 +24,6 @@
             android:layout_marginBottom="36dp"
             android:orientation="vertical">
 
-            <!-- Teks VYNORA -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -35,7 +34,6 @@
                 android:textSize="34sp"
                 android:textStyle="bold|italic" />
 
-            <!-- Teks SHADOW dengan Efek Gradient/Warna Neon -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -46,7 +44,6 @@
                 android:textSize="28sp"
                 android:textStyle="bold|italic" />
 
-            <!-- Garis Aksen Kecil -->
             <View
                 android:layout_width="48dp"
                 android:layout_height="2.5dp"
@@ -54,7 +51,6 @@
                 android:layout_marginBottom="10dp"
                 android:background="#00F0FF" />
 
-            <!-- Subtitle yang sudah dirapikan agar tidak terpotong -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -92,7 +88,7 @@
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent">
-                    
+
                     <ImageView
                         android:id="@+id/img_status_icon"
                         android:layout_width="40dp"
@@ -138,7 +134,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:fontFamily="sans-serif"
-                        android:text="Scan QR Code dari Bot Telegram"
+                        android:text="Scan QR atau tempel link pairing"
                         android:textColor="#A0B2D1"
                         android:textSize="12sp" />
 
@@ -268,7 +264,7 @@
         </LinearLayout>
 
         <!-- =====================================================
-             CARD 2: PAIRING
+             CARD 2: PAIRING (QR + KODE MANUAL)
              ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -311,7 +307,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:fontFamily="sans-serif"
-                        android:text="Scan QR Code dari Bot Telegram untuk terhubung."
+                        android:text="Scan QR Code atau tempel link pairing dari Telegram."
                         android:textColor="#A0B2D1"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -323,6 +319,7 @@
                     app:tint="#00F0FF" />
             </LinearLayout>
 
+            <!-- ============ OPSI 1: SCAN QR ============ -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_scan"
                 style="@style/Widget.Material3.Button.OutlinedButton"
@@ -337,6 +334,93 @@
                 android:textStyle="bold"
                 app:cornerRadius="30dp"
                 app:icon="@drawable/ic_qr_code"
+                app:iconGravity="textStart"
+                app:iconPadding="12dp"
+                app:iconTint="#00F0FF"
+                app:strokeColor="#00F0FF"
+                app:strokeWidth="2dp" />
+
+            <!-- ============ DIVIDER "ATAU" ============ -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1"
+                    android:background="#1E3A8A" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="12dp"
+                    android:fontFamily="sans-serif-condensed"
+                    android:letterSpacing="0.15"
+                    android:text="ATAU"
+                    android:textColor="#A0B2D1"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1"
+                    android:background="#1E3A8A" />
+            </LinearLayout>
+
+            <!-- ============ OPSI 2: INPUT KODE MANUAL ============ -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/til_manual_code"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="Tempel link atau kode pairing"
+                app:boxBackgroundColor="#0A1A2F"
+                app:boxCornerRadiusBottomEnd="30dp"
+                app:boxCornerRadiusBottomStart="30dp"
+                app:boxCornerRadiusTopEnd="30dp"
+                app:boxCornerRadiusTopStart="30dp"
+                app:boxStrokeColor="#00F0FF"
+                app:boxStrokeWidth="1.5dp"
+                app:boxStrokeWidthFocused="2dp"
+                app:helperText="Bisa tempel link lengkap dari Telegram (token=...)"
+                app:helperTextTextColor="#5E7099"
+                app:hintTextColor="#00F0FF">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/et_manual_code"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif"
+                    android:imeOptions="actionDone"
+                    android:inputType="textVisiblePassword"
+                    android:maxLines="1"
+                    android:paddingVertical="14dp"
+                    android:singleLine="true"
+                    android:textColor="#FFFFFF"
+                    android:textColorHint="#5E7099"
+                    android:textSize="15sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_manual_connect"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="60dp"
+                android:layout_marginTop="12dp"
+                android:fontFamily="sans-serif-condensed"
+                android:letterSpacing="0.05"
+                android:text="Hubungkan dengan Kode"
+                android:textColor="#00F0FF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                app:cornerRadius="30dp"
+                app:icon="@drawable/ic_arrow_right"
                 app:iconGravity="textStart"
                 app:iconPadding="12dp"
                 app:iconTint="#00F0FF"

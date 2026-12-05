@@ -1,34 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- =====================================================
-         BACKGROUND & SURFACES
-         ===================================================== -->
-    <color name="bg_main">#030712</color>
-    <color name="surface_dark">#0C1830</color>
-    <color name="surface_elevated">#111F3A</color>
-    <color name="surface_icon_bg">#16294D</color>
-    <color name="stroke_dark">#1F3A6B</color>
+    <!-- BACKGROUNDS -->
+    <color name="bg_main">#02050A</color>
+    <color name="surface_dark">#091324</color>
+    <color name="surface_card_blue">#031024</color>
+    <color name="surface_icon_bg">#13203F</color>
+    
+    <!-- STROKES -->
+    <color name="stroke_dark">#1E3A8A</color>
+    <color name="stroke_glow_blue">#4000A3FF</color>
+    <color name="stroke_glow_red">#40FF3366</color>
 
-    <!-- =====================================================
-         TEXT
-         ===================================================== -->
+    <!-- TEXT -->
     <color name="text_main">#FFFFFF</color>
-    <color name="text_secondary">#96A8C8</color>
-    <color name="text_tertiary">#5E7099</color>
-
-    <!-- =====================================================
-         ACCENTS (Neon)
-         ===================================================== -->
+    <color name="text_secondary">#A0B2D1</color>
+    
+    <!-- ACCENTS (Neon) -->
     <color name="neon_blue">#0066FF</color>
-    <color name="neon_blue_light">#38BDF8</color>
     <color name="neon_cyan">#00F0FF</color>
     <color name="neon_green">#00FF88</color>
     <color name="neon_red">#FF3366</color>
 
-    <!-- =====================================================
-         STATUS BACKGROUNDS
-         ===================================================== -->
-    <color name="status_red_bg">#1A0B10</color>
-    <color name="status_green_bg">#0A1A14</color>
-    <color name="status_blue_bg">#0A1128</color>
+    <!-- STATUS BACKGROUNDS -->
+    <color name="status_red_bg">#140205</color>
+    <color name="status_green_bg">#02140A</color>
 </resources>

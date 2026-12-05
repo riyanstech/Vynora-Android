@@ -12,68 +12,63 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="20dp"
-        android:paddingTop="32dp"
+        android:paddingTop="40dp"
         android:paddingBottom="40dp">
 
-        <!-- HEADER: Logo & Teks -->
+        <!-- =====================================================
+             HEADER: Typography-First (Clean & Professional)
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="32dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginBottom="36dp"
+            android:orientation="vertical">
 
-            <ImageView
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:src="@drawable/ic_vynora_logo" />
-
-            <!-- Divider Miring -->
-            <View
-                android:layout_width="2dp"
-                android:layout_height="50dp"
-                android:layout_marginHorizontal="12dp"
-                android:background="@color/stroke_dark"
-                android:rotation="15" />
-
-            <LinearLayout
+            <!-- Teks VYNORA -->
+            <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:fontFamily="sans-serif-condensed"
+                android:letterSpacing="0.05"
+                android:text="VYNORA"
+                android:textColor="#FFFFFF"
+                android:textSize="34sp"
+                android:textStyle="bold|italic" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-condensed"
-                    android:letterSpacing="0.08"
-                    android:text="VYNORA"
-                    android:textColor="#FFFFFF"
-                    android:textSize="28sp"
-                    android:textStyle="bold|italic" />
+            <!-- Teks SHADOW dengan Efek Gradient/Warna Neon -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-condensed"
+                android:letterSpacing="0.05"
+                android:text="SHADOW"
+                android:textColor="#00F0FF"
+                android:textSize="28sp"
+                android:textStyle="bold|italic" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-condensed"
-                    android:letterSpacing="0.1"
-                    android:text="SHADOW"
-                    android:textColor="#00F0FF"
-                    android:textSize="24sp"
-                    android:textStyle="bold|italic" />
+            <!-- Garis Aksen Kecil -->
+            <View
+                android:layout_width="48dp"
+                android:layout_height="2.5dp"
+                android:layout_marginTop="10dp"
+                android:layout_marginBottom="10dp"
+                android:background="#00F0FF" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:fontFamily="sans-serif"
-                    android:letterSpacing="0.2"
-                    android:text="M o n i t o r  ·  P r o t e c t  ·  C o n t r o l"
-                    android:textColor="#A0B2D1"
-                    android:textSize="9sp" />
-            </LinearLayout>
+            <!-- Subtitle yang sudah dirapikan agar tidak terpotong -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif"
+                android:letterSpacing="0.15"
+                android:text="MONITOR  ·  PROTECT  ·  CONTROL"
+                android:textColor="#A0B2D1"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- STATUS CARD -->
+        <!-- =====================================================
+             STATUS CARD (Neon Red Glow)
+             ===================================================== -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/card_status"
             android:layout_width="match_parent"
@@ -90,7 +85,6 @@
                 android:background="@drawable/bg_neon_card_red"
                 android:padding="20dp">
 
-                <!-- Ikon Shield Merah -->
                 <FrameLayout
                     android:id="@+id/frame_icon"
                     android:layout_width="56dp"
@@ -108,7 +102,6 @@
                         app:tint="#FF3366" />
                 </FrameLayout>
 
-                <!-- Garis Vertikal -->
                 <View
                     android:id="@+id/div_status"
                     android:layout_width="1.5dp"
@@ -119,7 +112,6 @@
                     app:layout_constraintStart_toEndOf="@id/frame_icon"
                     app:layout_constraintTop_toTopOf="@id/frame_icon" />
 
-                <!-- Teks Status -->
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -165,7 +157,6 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <!-- Garis Detak -->
                 <ImageView
                     android:id="@+id/img_pulse"
                     android:layout_width="60dp"
@@ -174,11 +165,12 @@
                     app:layout_constraintBottom_toBottomOf="parent"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
-
             </androidx.constraintlayout.widget.ConstraintLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- SECTION TITLE 1 -->
+        <!-- =====================================================
+             SECTION TITLE: FITUR UTAMA
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -202,7 +194,9 @@
                 android:textStyle="bold|italic" />
         </LinearLayout>
 
-        <!-- CARD 1: IZIN -->
+        <!-- =====================================================
+             CARD 1: IZIN
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -273,7 +267,9 @@
                 app:iconTint="#FFFFFF" />
         </LinearLayout>
 
-        <!-- CARD 2: PAIRING -->
+        <!-- =====================================================
+             CARD 2: PAIRING
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -327,7 +323,6 @@
                     app:tint="#00F0FF" />
             </LinearLayout>
 
-            <!-- Tombol Outline Glow -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_scan"
                 style="@style/Widget.Material3.Button.OutlinedButton"
@@ -349,7 +344,9 @@
                 app:strokeWidth="2dp" />
         </LinearLayout>
 
-        <!-- SECTION TITLE 2 -->
+        <!-- =====================================================
+             SECTION TITLE: MODE PEMANTAUAN
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -373,7 +370,9 @@
                 android:textStyle="bold|italic" />
         </LinearLayout>
 
-        <!-- CARD 3: MODE -->
+        <!-- =====================================================
+             CARD 3: MODE
+             ===================================================== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

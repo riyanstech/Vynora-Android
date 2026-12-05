@@ -7,10 +7,8 @@
     <color name="surface_dark">#091324</color>
     <color name="surface_card_blue">#031024</color>
     <color name="surface_icon_bg">#13203F</color>
-    
-    <!-- Warna ini dikembalikan agar bg_card_dark.xml tidak error -->
     <color name="surface_elevated">#111F3A</color>
-
+    
     <!-- =====================================================
          STROKES & GLOWS
          ===================================================== -->
@@ -23,22 +21,23 @@
          ===================================================== -->
     <color name="text_main">#FFFFFF</color>
     <color name="text_secondary">#A0B2D1</color>
-    <!-- Warna ini dikembalikan untuk jaga-jaga jika ada file lain yang memakainya -->
     <color name="text_tertiary">#5E7099</color>
 
     <!-- =====================================================
          ACCENTS (Neon)
          ===================================================== -->
     <color name="neon_blue">#0066FF</color>
-    <!-- Warna ini dikembalikan untuk jaga-jaga -->
     <color name="neon_blue_light">#38BDF8</color>
     <color name="neon_cyan">#00F0FF</color>
     <color name="neon_green">#00FF88</color>
     <color name="neon_red">#FF3366</color>
 
     <!-- =====================================================
-         STATUS BACKGROUNDS
+         STATUS BACKGROUNDS (Penting untuk MainActivity.kt)
          ===================================================== -->
-    <color name="status_red_bg">#140205</color>
-    <color name="status_green_bg">#02140A</color>
+    <color name="status_red_bg">#1A0B10</color>
+    <color name="status_green_bg">#0A1A14</color>
+    
+    <!-- Warna ini sempat terhapus dan menyebabkan error di Kotlin Anda -->
+    <color name="status_blue_bg">#0A1128</color> 
 </resources>
